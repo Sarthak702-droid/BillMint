@@ -133,8 +133,20 @@ export async function sendPdfToEmailService(
         throw new SendPdfRequestError("The attachment must be a PDF");
     }
 
+    const safeInvoiceNumber = invoiceNumber
+        .replace(/[\r\n"\\/\x00-\x1F]+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "")
+        .trim();
+
+    if (!safeInvoiceNumber) {
+        throw new SendPdfRequestError("A valid invoice number is required");
+    }
+
     // Get email html content
-    const emailHTML = render(SendPdfEmail({ invoiceNumber }));
+    const emailHTML = render(
+        SendPdfEmail({ invoiceNumber: safeInvoiceNumber })
+    );
 
     try {
         const mailOptions: SendMailOptions = {
@@ -142,11 +154,11 @@ export async function sendPdfToEmailService(
             // by receiving providers.
             from: `"BillMint" <${NODEMAILER_EMAIL}>`,
             to: email,
-            subject: `BillMint Invoice Ready: #${invoiceNumber}`,
+            subject: `BillMint Invoice Ready: #${safeInvoiceNumber}`,
             html: emailHTML,
             attachments: [
                 {
-                    filename: `BillMint-Invoice-${invoiceNumber}.pdf`,
+                    filename: `BillMint-Invoice-${safeInvoiceNumber}.pdf`,
                     content: invoiceBuffer,
                     contentType: "application/pdf",
                 },
