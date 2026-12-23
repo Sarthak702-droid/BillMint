@@ -43,7 +43,7 @@
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.0.0",
     "lucide-react": "^0.279.0",
-    "next": "15.3.8",
+    "next": "15.5.31",
     "next-intl": "^4.1.0",
     "next-themes": "^0.2.1",
     "nodemailer": "^6.9.7",
@@ -89,7 +89,7 @@
     "@types/xml2js": "^0.4.13",
     "cross-env": "^7.0.3",
     "eslint": "9.18.0",
-    "eslint-config-next": "15.3.8",
+    "eslint-config-next": "15.5.31",
     "ignore-loader": "^0.1.2",
     "prettier": "3.4.2",
     "puppeteer": "^24.10.0"
