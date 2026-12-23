@@ -101,8 +101,9 @@ import NewInvoiceAlert from "./modals/alerts/NewInvoiceAlert";
 // Invoice templates
 import DynamicInvoiceTemplate from "./templates/invoice-pdf/DynamicInvoiceTemplate";
 
-// Email templates
-import SendPdfEmail from "./templates/email/SendPdfEmail";
+// Email templates: SendPdfEmail is deliberately NOT re-exported here because
+// it pulls @react-email/tailwind (tw-to-css) into client bundles. Import it
+// directly from "@/app/components/templates/email/SendPdfEmail" on the server.
 
 /* =========================
    ? DEV ONLY
@@ -160,6 +161,5 @@ export {
     SignatureFontSelector,
     NewInvoiceAlert,
     DynamicInvoiceTemplate,
-    SendPdfEmail,
     DevDebug,
 };

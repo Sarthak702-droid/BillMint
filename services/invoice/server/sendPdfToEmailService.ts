@@ -7,7 +7,7 @@ import nodemailer, { SendMailOptions } from "nodemailer";
 import { render } from "@react-email/render";
 
 // Components
-import { SendPdfEmail } from "@/app/components";
+import SendPdfEmail from "@/app/components/templates/email/SendPdfEmail";
 
 // Helpers
 import { fileToBuffer, isValidEmail } from "@/lib/helpers";

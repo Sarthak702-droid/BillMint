@@ -134,9 +134,27 @@ export const InvoiceContextProvider = ({
   }, []);
 
   useEffect(() => {
+    // Skip auto-warming Chromium in local dev so it doesn't compete with compilation.
+    if (process.env.NODE_ENV !== "production") return;
+
     const controller = new AbortController();
-    fetch(WARM_BROWSER_API, { signal: controller.signal }).catch(() => {});
-    return () => controller.abort();
+    const warm = () => {
+      fetch(WARM_BROWSER_API, { signal: controller.signal }).catch(() => {});
+    };
+
+    if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+      const id = window.requestIdleCallback(warm, { timeout: 2000 });
+      return () => {
+        window.cancelIdleCallback(id);
+        controller.abort();
+      };
+    }
+
+    const timer = setTimeout(warm, 2000);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, []);
 
   const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);

@@ -5,7 +5,9 @@ import { useFormContext, useWatch } from "react-hook-form";
 import { Download } from "lucide-react";
 
 // Components
-import { BaseButton, BillMintLogo, ThemeSwitcher } from "@/app/components";
+import BaseButton from "@/app/components/reusables/BaseButton";
+import BillMintLogo from "@/app/components/reusables/BillMintLogo";
+import ThemeSwitcher from "@/app/components/reusables/ThemeSwitcher";
 
 // Types
 import { InvoiceType } from "@/types";
