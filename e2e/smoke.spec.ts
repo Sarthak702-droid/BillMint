@@ -8,8 +8,12 @@ test.describe("BillMint smoke tests", () => {
         await expect(
             page.getByRole("heading", { name: /Bill in 30 seconds/i })
         ).toBeVisible();
-        await expect(page.getByText(/Tax Invoice \(GST\)/i)).toBeVisible();
-        await expect(page.getByText(/Bill of Supply \(Non-GST\)/i)).toBeVisible();
+        await expect(
+            page.getByRole("button", { name: "Tax Invoice (GST)" })
+        ).toBeVisible();
+        await expect(
+            page.getByRole("button", { name: "Bill of Supply (Non-GST)" })
+        ).toBeVisible();
     });
 
     test("toggling between Tax Invoice (GST) and Bill of Supply (Non-GST) updates form", async ({
