@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 // Rate limiting
-import { getClientKey, rateLimit } from "@/lib/server/rateLimit";
+import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
 
 // Services
 import { exportInvoiceService } from "@/services/invoice/server/exportInvoiceService";
@@ -10,7 +10,7 @@ const EXPORT_RATE_LIMIT = 30;
 const EXPORT_RATE_WINDOW_MS = 60_000;
 
 export async function POST(req: NextRequest) {
-    const limited = rateLimit(
+    const limited = await checkRateLimit(
         `export:${getClientKey(req)}`,
         EXPORT_RATE_LIMIT,
         EXPORT_RATE_WINDOW_MS

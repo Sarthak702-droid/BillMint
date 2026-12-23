@@ -13,7 +13,7 @@ import { SendPdfEmail } from "@/app/components";
 import { fileToBuffer, isValidEmail } from "@/lib/helpers";
 
 // Rate limiting
-import { getClientKey, rateLimit } from "@/lib/server/rateLimit";
+import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
 
 // Variables
 import { NODEMAILER_EMAIL, NODEMAILER_PW } from "@/lib/variables";
@@ -78,7 +78,7 @@ export async function sendPdfToEmailService(
         );
     }
 
-    const limit = rateLimit(
+    const limit = await checkRateLimit(
         `send-pdf:${getClientKey(req)}`,
         SEND_LIMIT,
         SEND_WINDOW_MS

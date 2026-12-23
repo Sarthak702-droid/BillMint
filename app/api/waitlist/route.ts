@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { getClientKey, rateLimit } from "@/lib/server/rateLimit";
+import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
+import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import { parseJsonBody } from "@/lib/server/validateRequest";
 
 const MAX_WAITLIST_BODY_BYTES = 16 * 1024; // 16KB
@@ -22,7 +23,7 @@ const redactEmail = (email: string): string => {
 };
 
 export async function POST(req: NextRequest) {
-  const limited = rateLimit(
+  const limited = await checkRateLimit(
     `waitlist:${getClientKey(req)}`,
     WAITLIST_RATE_LIMIT,
     WAITLIST_RATE_WINDOW_MS
@@ -44,12 +45,41 @@ export async function POST(req: NextRequest) {
   );
   if (!parsed.ok) return parsed.response;
 
+  const email = parsed.data.email.toLowerCase();
+  const plan = parsed.data.plan ?? null;
+  const feature = parsed.data.feature ?? null;
+
+  const supabase = getSupabaseAdmin();
+  if (supabase) {
+    const { error } = await supabase
+      .from("waitlist_signups")
+      .upsert(
+        {
+          email,
+          plan,
+          feature,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "email" }
+      );
+
+    if (error) {
+      console.error("[billmint:waitlist] Supabase upsert failed:", error.message);
+      return NextResponse.json(
+        { ok: false, error: "Could not save your signup right now. Please try again." },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json({ ok: true, persisted: true }, { status: 200 });
+  }
+
   console.info("[billmint:waitlist]", {
-    email: redactEmail(parsed.data.email),
-    plan: parsed.data.plan ?? null,
-    feature: parsed.data.feature ?? null,
+    email: redactEmail(email),
+    plan,
+    feature,
     ts: new Date().toISOString(),
   });
 
-  return NextResponse.json({ ok: true }, { status: 200 });
+  return NextResponse.json({ ok: true, persisted: false }, { status: 200 });
 }

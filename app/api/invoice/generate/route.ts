@@ -4,7 +4,7 @@ export const maxDuration = 60;
 import { NextRequest, NextResponse } from "next/server";
 
 // Rate limiting
-import { getClientKey, rateLimit } from "@/lib/server/rateLimit";
+import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
 
 // Services
 import { generatePdfService } from "@/services/invoice/server/generatePdfService";
@@ -13,7 +13,7 @@ const PDF_RATE_LIMIT = 20;
 const PDF_RATE_WINDOW_MS = 60_000;
 
 export async function POST(req: NextRequest) {
-    const limited = rateLimit(
+    const limited = await checkRateLimit(
         `generate-pdf:${getClientKey(req)}`,
         PDF_RATE_LIMIT,
         PDF_RATE_WINDOW_MS
