@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 120" width="1200" height="120" role="img" aria-label="BillMint footer wave">
+  <defs>
+    <linearGradient id="wave1" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#047857" stop-opacity="0.35" />
+      <stop offset="50%" stop-color="#10B981" stop-opacity="0.55" />
+      <stop offset="100%" stop-color="#047857" stop-opacity="0.35" />
+    </linearGradient>
+    <linearGradient id="wave2" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="50%" stop-color="#0B1120" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+    <style>
+      .f { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .w1 { animation: waveMove 7s ease-in-out infinite; }
+      @keyframes waveMove {
+        0%, 100% { transform: translateX(0px); }
+        50% { transform: translateX(-24px); }
+      }
+    </style>
+  </defs>
+
+  <g class="w1">
+    <path d="M -40 48 Q 160 12 360 48 T 760 48 T 1160 48 T 1360 48 L 1360 120 L -40 120 Z" fill="url(#wave1)" />
+  </g>
+  <path d="M 0 64 Q 300 32 600 64 T 1200 64 L 1200 120 L 0 120 Z" fill="url(#wave2)" />
+
+  <text x="600" y="96" text-anchor="middle" class="f" font-size="13.5" font-weight="600" fill="#CBD5E1">
+    Built with precision for India&apos;s freelancers, creators &amp; independent businesses.
+  </text>
+</svg>

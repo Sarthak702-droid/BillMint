@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="1200" height="380" role="img" aria-label="BillMint — Bill in 30 seconds. Get paid via UPI.">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#06090F" />
+      <stop offset="55%" stop-color="#0B1120" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+    <radialGradient id="glow1" cx="18%" cy="22%" r="48%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glow2" cx="85%" cy="80%" r="42%">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#059669" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="mintGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#10B981" />
+    </linearGradient>
+    <linearGradient id="scanGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0" />
+      <stop offset="50%" stop-color="#34D399" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#34D399" stop-opacity="0" />
+    </linearGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M 36 0 L 0 0 0 36" fill="none" stroke="#1E293B" stroke-width="0.7" opacity="0.55" />
+    </pattern>
+    <clipPath id="cardClip">
+      <rect width="1200" height="380" rx="24" />
+    </clipPath>
+    <style>
+      .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-weight: 800; letter-spacing: -0.03em; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-weight: 400; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-weight: 600; }
+      .float1 { animation: floatY 4.6s ease-in-out infinite; }
+      .float2 { animation: floatY 5.2s ease-in-out 0.8s infinite; }
+      .float3 { animation: floatY 4.9s ease-in-out 1.5s infinite; }
+      .scan { animation: scanMove 2.8s ease-in-out infinite; }
+      .pulse { animation: pulseDot 2s ease-in-out infinite; }
+      .fadeIn { animation: fadeUp 0.9s ease-out both; }
+      @keyframes floatY {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-7px); }
+      }
+      @keyframes scanMove {
+        0%, 100% { transform: translateY(0px); opacity: 0.25; }
+        50% { transform: translateY(58px); opacity: 0.95; }
+      }
+      @keyframes pulseDot {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.45; transform: scale(0.85); }
+      }
+      @keyframes fadeUp {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+    </style>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <rect width="1200" height="380" fill="url(#bg)" />
+    <rect width="1200" height="380" fill="url(#grid)" />
+    <rect width="1200" height="380" fill="url(#glow1)" />
+    <rect width="1200" height="380" fill="url(#glow2)" />
+    <rect x="0.75" y="0.75" width="1198.5" height="378.5" rx="23.5" fill="none" stroke="#1E293B" stroke-width="1.5" />
+
+    <!-- Animated Logo Mark (Left Top) -->
+    <g transform="translate(76, 66)">
+      <!-- Corner QR brackets -->
+      <path d="M 4 22 L 4 8 Q 4 4 8 4 L 22 4" fill="none" stroke="#F1F5F9" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M 70 4 L 84 4 Q 88 4 88 8 L 88 22" fill="none" stroke="#F1F5F9" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M 88 70 L 88 84 Q 88 88 84 88 L 70 88" fill="none" stroke="#F1F5F9" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M 22 88 L 8 88 Q 4 88 4 84 L 4 70" fill="none" stroke="#F1F5F9" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+      <!-- Inner invoice frame -->
+      <rect x="19" y="16" width="54" height="60" rx="6" fill="#0F172A" stroke="#10B981" stroke-width="3.5" />
+      <path d="M 55 16 L 73 34 L 55 34 Z" fill="#10B981" />
+      <rect x="29" y="30" width="18" height="4.5" rx="2" fill="#E2E8F0" />
+      <rect x="29" y="42" width="32" height="4.5" rx="2" fill="#94A3B8" />
+      <rect x="29" y="53" width="25" height="4.5" rx="2" fill="#94A3B8" />
+      <rect x="44" y="64" width="17" height="4.5" rx="2" fill="#34D399" />
+      <!-- Animated Scan Line -->
+      <rect class="scan" x="15" y="16" width="62" height="6" rx="3" fill="url(#scanGrad)" />
+
+      <!-- Wordmark -->
+      <text x="114" y="62" class="title" font-size="48" fill="#F8FAFC">Bill<tspan fill="#10B981">Mint</tspan></text>
+    </g>
+
+    <!-- Status Badge -->
+    <g transform="translate(76, 178)">
+      <rect width="318" height="34" rx="17" fill="#064E3B" fill-opacity="0.45" stroke="#10B981" stroke-opacity="0.45" stroke-width="1" />
+      <circle class="pulse" cx="18" cy="17" r="4.5" fill="#34D399" />
+      <text x="32" y="21.5" class="mono" font-size="12" fill="#A7F3D0">BUILT FOR INDIAN FREELANCERS &amp; D2C</text>
+    </g>
+
+    <!-- Headline & Subline -->
+    <g class="fadeIn" transform="translate(76, 256)">
+      <text class="title" font-size="40" fill="#F8FAFC">Bill in 30 seconds. Get paid via <tspan fill="url(#mintGrad)">UPI.</tspan></text>
+      <text y="40" class="sub" font-size="19" fill="#94A3B8">No OTP. No spam calls. GST + Non-GST invoices with a live QR inside every PDF.</text>
+    </g>
+
+    <!-- Bottom Pill Strip -->
+    <g transform="translate(76, 326)" class="sub" font-size="13">
+      <rect width="166" height="28" rx="14" fill="#1E293B" fill-opacity="0.85" />
+      <text x="16" y="18.5" fill="#CBD5E1">Dynamic UPI QR</text>
+
+      <rect x="178" width="184" height="28" rx="14" fill="#1E293B" fill-opacity="0.85" />
+      <text x="194" y="18.5" fill="#CBD5E1">Auto CGST / IGST</text>
+
+      <rect x="374" width="194" height="28" rx="14" fill="#1E293B" fill-opacity="0.85" />
+      <text x="390" y="18.5" fill="#CBD5E1">AES-256 Local-First</text>
+    </g>
+
+    <!-- Right-side Animated Floating Invoice Preview -->
+    <g transform="translate(812, 48)">
+      <!-- Main mini invoice card -->
+      <g class="float1">
+        <rect x="20" y="14" width="290" height="268" rx="16" fill="#0F172A" stroke="#334155" stroke-width="1.2" />
+        <rect x="40" y="34" width="108" height="10" rx="4" fill="#10B981" />
+        <text x="234" y="44" class="mono" font-size="11" fill="#64748B">TAX INVOICE</text>
+        <text x="40" y="68" class="mono" font-size="13" fill="#E2E8F0">BM/26-27/001</text>
+        <line x1="40" y1="84" x2="290" y2="84" stroke="#1E293B" stroke-width="1" />
+        <!-- Line items -->
+        <text x="40" y="108" class="sub" font-size="12" fill="#94A3B8">UI/UX Sprint (998313)</text>
+        <text x="220" y="108" class="mono" font-size="12" fill="#E2E8F0">₹85,000</text>
+        <text x="40" y="132" class="sub" font-size="12" fill="#94A3B8">CGST 9% + SGST 9%</text>
+        <text x="220" y="132" class="mono" font-size="12" fill="#94A3B8">₹15,300</text>
+        <line x1="40" y1="148" x2="290" y2="148" stroke="#1E293B" stroke-width="1" />
+        <text x="40" y="176" class="sub" font-size="12" fill="#94A3B8">TOTAL DUE</text>
+        <text x="168" y="179" class="title" font-size="22" fill="#34D399">₹1,00,300</text>
+        <!-- Stylized QR box -->
+        <rect x="40" y="198" width="64" height="64" rx="8" fill="#FFFFFF" />
+        <rect x="48" y="206" width="16" height="16" rx="2" fill="#0F172A" />
+        <rect x="51" y="209" width="10" height="10" rx="1" fill="#FFFFFF" />
+        <rect x="53" y="211" width="6" height="6" fill="#10B981" />
+        <rect x="80" y="206" width="16" height="16" rx="2" fill="#0F172A" />
+        <rect x="83" y="209" width="10" height="10" rx="1" fill="#FFFFFF" />
+        <rect x="85" y="211" width="6" height="6" fill="#10B981" />
+        <rect x="48" y="238" width="16" height="16" rx="2" fill="#0F172A" />
+        <rect x="51" y="241" width="10" height="10" rx="1" fill="#FFFFFF" />
+        <rect x="53" y="243" width="6" height="6" fill="#10B981" />
+        <rect x="70" y="226" width="6" height="6" fill="#0F172A" />
+        <rect x="80" y="238" width="6" height="6" fill="#0F172A" />
+        <rect x="90" y="238" width="6" height="6" fill="#0F172A" />
+        <rect x="84" y="248" width="12" height="6" fill="#10B981" />
+        <text x="118" y="224" class="title" font-size="13" fill="#F8FAFC">Scan &amp; Pay via UPI</text>
+        <text x="118" y="244" class="sub" font-size="11" fill="#64748B">GPay • PhonePe • Paytm</text>
+      </g>
+
+      <!-- Floating Paid Chip -->
+      <g class="float2" transform="translate(-32, 232)">
+        <rect width="144" height="36" rx="18" fill="#047857" stroke="#34D399" stroke-opacity="0.55" stroke-width="1" />
+        <text x="18" y="22.5" class="mono" font-size="12" fill="#ECFDF5">✓ Paid via UPI</text>
+      </g>
+
+      <!-- Floating GST Auto Chip -->
+      <g class="float3" transform="translate(174, -10)">
+        <rect width="160" height="34" rx="17" fill="#1E293B" stroke="#10B981" stroke-opacity="0.5" stroke-width="1" />
+        <text x="16" y="21" class="mono" font-size="11.5" fill="#A7F3D0">GSTIN Auto-Split</text>
+      </g>
+    </g>
+  </g>
+</svg>
