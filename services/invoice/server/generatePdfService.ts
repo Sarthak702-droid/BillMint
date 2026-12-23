@@ -1,4 +1,5 @@
 import React from "react";
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 // Next Intl
@@ -43,6 +44,34 @@ import { InvoiceType } from "@/types";
  * @throws {Error} If there is an error during the PDF generation process.
  * @returns {Promise<NextResponse>} A promise that resolves to a NextResponse object containing the generated PDF.
  */
+/**
+ * Server-side Pro license check for watermark removal.
+ *
+ * Reads allowed keys from `BILLMINT_PRO_KEYS` (comma-separated). Never trusts
+ * the bare `?hideWatermark=1` query param alone.
+ */
+function hasValidServerProKey(req: NextRequest): boolean {
+    const configured = process.env.BILLMINT_PRO_KEYS;
+    if (!configured) return false;
+
+    const supplied = req.headers.get("x-billmint-license")?.trim().toUpperCase();
+    if (!supplied) return false;
+
+    const suppliedBuf = Buffer.from(supplied, "utf8");
+    const keys = configured
+        .split(",")
+        .map((k) => k.trim().toUpperCase())
+        .filter(Boolean);
+
+    return keys.some((key) => {
+        const keyBuf = Buffer.from(key, "utf8");
+        return (
+            keyBuf.length === suppliedBuf.length &&
+            crypto.timingSafeEqual(keyBuf, suppliedBuf)
+        );
+    });
+}
+
 export async function generatePdfService(req: NextRequest) {
     // Client-side zod validation is bypassable by calling this route directly,
     // so the body is re-validated (and size-capped) here.
@@ -52,7 +81,8 @@ export async function generatePdfService(req: NextRequest) {
     const body = parsed.data as InvoiceType;
     const locale = resolveLocale(req.nextUrl.searchParams.get("locale"));
     const hideWatermark =
-        req.nextUrl.searchParams.get("hideWatermark") === "1";
+        req.nextUrl.searchParams.get("hideWatermark") === "1" &&
+        hasValidServerProKey(req);
 
     /*
      * Identical input, identical output — so re-submitting an unchanged invoice

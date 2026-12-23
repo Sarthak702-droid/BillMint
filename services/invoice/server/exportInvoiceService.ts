@@ -16,6 +16,17 @@ import { ExportTypes, InvoiceType } from "@/types";
 
 const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 
+/**
+ * Neutralizes spreadsheet formula injection (CWE-1236) when CAs open exported
+ * CSVs in Excel or Google Sheets.
+ */
+const sanitizeCsvCell = (value: string): string => {
+  if (/^[=+\-@\t\r]/.test(value)) {
+    return `'${value}`;
+  }
+  return value;
+};
+
 const sanitizeFilenamePart = (value?: string): string => {
   if (!value) return "";
   return value
@@ -188,7 +199,15 @@ export async function exportInvoiceService(req: NextRequest) {
         });
       }
       case ExportTypes.CSV: {
-        const rows = buildGstCsvRows(body);
+        const rows = buildGstCsvRows(body).map((row) => ({
+          ...row,
+          "Invoice Number": sanitizeCsvCell(row["Invoice Number"]),
+          Date: sanitizeCsvCell(row.Date),
+          "Client Name": sanitizeCsvCell(row["Client Name"]),
+          "Client GSTIN": sanitizeCsvCell(row["Client GSTIN"]),
+          "Place of Supply": sanitizeCsvCell(row["Place of Supply"]),
+          "HSN/SAC": sanitizeCsvCell(row["HSN/SAC"]),
+        }));
         const parser = new AsyncParser({
           fields: [
             "Invoice Number",
