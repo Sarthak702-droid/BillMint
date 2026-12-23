@@ -43,7 +43,7 @@ import {
 // Storage
 import { readSecure, removeSecure, writeSecure } from "@/lib/secureStore";
 import { readBusinessProfile } from "@/lib/businessProfile";
-import { isProActive } from "@/lib/proStore";
+import { isProActive, readProState } from "@/lib/proStore";
 
 // Types
 import { ExportTypes, InvoiceType } from "@/types";
@@ -270,11 +270,20 @@ export const InvoiceContextProvider = ({
       try {
         const hideWatermark = await isProActive().catch(() => false);
         const watermarkParam = hideWatermark ? "&hideWatermark=1" : "";
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+        };
+        if (hideWatermark) {
+          const proState = await readProState().catch(() => null);
+          if (proState?.licenseKey) {
+            headers["x-billmint-license"] = proState.licenseKey;
+          }
+        }
         const response = await fetch(
           `${GENERATE_PDF_API}?locale=${locale}${watermarkParam}`,
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers,
             body: JSON.stringify(data),
             signal: controller.signal,
           }
