@@ -54,6 +54,7 @@ type GstCsvRow = {
   CGST: number;
   SGST: number;
   IGST: number;
+  "Line Total": number;
   "Total Invoice Value": number;
 };
 
@@ -124,6 +125,7 @@ function buildGstCsvRows(invoice: InvoiceType): GstCsvRow[] {
         CGST: cgst,
         SGST: sgst,
         IGST: igst,
+        "Line Total": round2(netSubTotal + cgst + sgst + igst),
         "Total Invoice Value": totalInvoiceValue,
       },
     ];
@@ -165,6 +167,7 @@ function buildGstCsvRows(invoice: InvoiceType): GstCsvRow[] {
       CGST: cgst,
       SGST: sgst,
       IGST: igst,
+      "Line Total": round2(lineTaxable + cgst + sgst + igst),
       "Total Invoice Value": totalInvoiceValue,
     };
   });
@@ -220,6 +223,7 @@ export async function exportInvoiceService(req: NextRequest) {
             "CGST",
             "SGST",
             "IGST",
+            "Line Total",
             "Total Invoice Value",
           ],
         });
