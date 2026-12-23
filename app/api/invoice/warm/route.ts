@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { getBrowser } from "@/services/invoice/server/browser";
-import { getClientKey, rateLimit } from "@/lib/server/rateLimit";
+import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
      * session with a few reloads or a language switch legitimately produces
      * several a minute. At 10/min the suite tripped it on its own traffic.
      */
-    const limited = rateLimit(`warm:${getClientKey(req)}`, 30, 60_000);
+    const limited = await checkRateLimit(`warm:${getClientKey(req)}`, 30, 60_000);
 
     if (!limited.allowed) {
         return NextResponse.json(
