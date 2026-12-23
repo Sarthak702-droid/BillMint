@@ -1,3 +1,4 @@
+const path = require("node:path");
 const withNextIntl = require("next-intl/plugin")("./i18n/request.ts");
 
 const isDev = process.env.NODE_ENV !== "production";
@@ -45,7 +46,20 @@ const securityHeaders = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+    outputFileTracingRoot: path.join(__dirname),
     serverExternalPackages: ["@sparticuz/chromium", "puppeteer-core"],
+    experimental: {
+        optimizePackageImports: [
+            "lucide-react",
+            "@radix-ui/react-alert-dialog",
+            "@radix-ui/react-dialog",
+            "@radix-ui/react-popover",
+            "@radix-ui/react-scroll-area",
+            "@radix-ui/react-select",
+            "@radix-ui/react-tabs",
+            "@radix-ui/react-tooltip",
+        ],
+    },
     async headers() {
         return [
             {

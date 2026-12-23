@@ -1,5 +1,6 @@
 // Components
-import { BaseFooter, BaseNavbar } from "@/app/components";
+import BaseFooter from "@/app/components/layout/BaseFooter";
+import BaseNavbar from "@/app/components/layout/BaseNavbar";
 // ShadCn
 import { Toaster } from "@/components/ui/toaster";
 // Contexts
