@@ -80,8 +80,9 @@ export default function ProModal({
             setProActive(active);
             setActivePlan(state.plan);
             setActiveKey("licenseKey" in state ? state.licenseKey : undefined);
-            if ("waitlistEmail" in state && state.waitlistEmail && !email) {
-                setEmail(state.waitlistEmail);
+            if ("waitlistEmail" in state && state.waitlistEmail) {
+                const savedEmail = state.waitlistEmail;
+                setEmail((prev) => prev || savedEmail);
             }
         })();
 

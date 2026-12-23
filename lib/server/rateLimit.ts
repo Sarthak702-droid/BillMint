@@ -5,10 +5,14 @@ type Bucket = { count: number; resetAt: number };
 /**
  * In-memory fixed-window rate limiter.
  *
- * Deliberately simple: this is a single-process guard to stop the mail
- * endpoint being trivially abused, not a distributed quota system. On a
- * multi-instance or serverless deployment each instance keeps its own counter,
- * so a shared store (Redis, Upstash) would be needed for a hard guarantee.
+ * Deliberately simple: this is a single-process guard to stop endpoints from
+ * being trivially abused, not a distributed quota system. On a multi-instance
+ * or serverless deployment each instance keeps its own counter.
+ *
+ * Production scaling path (Issue #23): configure an Upstash Redis REST adapter
+ * (`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`) and swap the bucket
+ * lookup here behind an async `checkRateLimit()` helper when launching paid Pro
+ * traffic.
  */
 const buckets = new Map<string, Bucket>();
 
