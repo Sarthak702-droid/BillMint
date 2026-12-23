@@ -1,0 +1,221 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+    :root {
+        --background: 210 40% 98%;
+        /*
+         * The tinted ground the invoice paper floats on, in the preview pane.
+         * Deliberately its own token rather than --muted, which is already the
+         * resting fill of every input; the two need to move independently.
+         */
+        --ground: 214 28% 94%;
+        --foreground: 222 47% 11%;
+
+        --card: 0 0% 100%;
+        --card-foreground: 222 47% 11%;
+
+        --popover: 0 0% 100%;
+        --popover-foreground: 222 47% 11%;
+
+        --primary: 222 47% 11%;
+        --primary-foreground: 0 0% 100%;
+
+        --secondary: 210 40% 96%;
+        --secondary-foreground: 222 47% 15%;
+
+        --muted: 210 40% 96%;
+        --muted-foreground: 215 19% 35%;
+
+        --accent: 152 81% 96%;
+        --accent-foreground: 161 94% 24%;
+
+        --destructive: 0 78% 56%;
+        --destructive-foreground: 0 0% 100%;
+
+        --success: 160 84% 39%;
+        --success-foreground: 0 0% 100%;
+
+        --warning: 38 92% 48%;
+        --warning-foreground: 30 60% 12%;
+
+        --border: 214 32% 91%;
+        --input: 214 32% 88%;
+        --ring: 160 84% 39%;
+
+        --radius: 0.75rem;
+    }
+
+    .dark {
+        --background: 222 47% 6%;
+        /* Darker than the surface in dark mode, so the paper still lifts. */
+        --ground: 222 47% 4%;
+        --foreground: 210 40% 96%;
+
+        --card: 222 40% 10%;
+        --card-foreground: 210 40% 96%;
+
+        --popover: 222 40% 10%;
+        --popover-foreground: 210 40% 96%;
+
+        --primary: 210 40% 96%;
+        --primary-foreground: 222 47% 6%;
+
+        --secondary: 217 33% 14%;
+        --secondary-foreground: 210 40% 94%;
+
+        --muted: 217 33% 14%;
+        --muted-foreground: 215 20% 65%;
+
+        --accent: 160 60% 12%;
+        --accent-foreground: 158 64% 62%;
+
+        --destructive: 0 70% 58%;
+        --destructive-foreground: 0 0% 100%;
+
+        --success: 160 84% 45%;
+        --success-foreground: 222 47% 6%;
+
+        --warning: 38 90% 58%;
+        --warning-foreground: 30 60% 10%;
+
+        --border: 217 33% 17%;
+        --input: 217 33% 20%;
+        --ring: 160 84% 39%;
+    }
+}
+
+@layer base {
+    * {
+        @apply border-border;
+    }
+
+    body {
+        @apply bg-background text-foreground;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+    }
+
+    /*
+     * Accessible focus: no ring for mouse users, a clear one for keyboard users.
+     * Replaces the previous blanket `:focus { outline: none }`, which removed
+     * focus indication for everyone.
+     */
+    :focus-visible {
+        @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+    }
+}
+
+@layer utilities {
+    /* Respects the iOS home indicator / notch on the sticky mobile action bar. */
+    .pb-safe {
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    .mb-safe {
+        margin-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    /* Horizontal scrollers (stepper, template picker) without a visible bar. */
+    .no-scrollbar {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+        display: none;
+    }
+
+    /* Elevated invoice sheet shadow for live preview pane. */
+    .paper-shadow {
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04),
+            0 8px 30px -8px rgba(15, 23, 42, 0.1);
+    }
+}
+
+/* For Customized Calendar */
+.rdp-vhidden {
+    @apply hidden;
+}
+
+/*
+ * Click-to-edit affordance on the live preview.
+ *
+ * Scoped to `.invoice-live-preview`, so the identical template markup rendered
+ * into the PDF or into a gallery miniature stays completely inert. The parts
+ * carry `data-edit-field` attributes naming the form field behind them; see
+ * app/components/invoice/actions/LivePreview.tsx
+ */
+.invoice-live-preview [data-edit-field] {
+  cursor: pointer;
+  border-radius: 0.375rem;
+  /* Outline rather than border, so nothing shifts when it appears. */
+  outline: 2px solid transparent;
+  outline-offset: 3px;
+  transition: outline-color 120ms ease, background-color 120ms ease;
+}
+
+.invoice-live-preview [data-edit-field]:hover {
+  outline-color: hsl(var(--primary) / 0.5);
+  background-color: hsl(var(--primary) / 0.04);
+}
+
+/* A nested region should not also light up its parent. */
+.invoice-live-preview [data-edit-field]:hover [data-edit-field]:not(:hover) {
+  outline-color: transparent;
+  background-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .invoice-live-preview [data-edit-field] {
+    transition: none;
+  }
+}
+
+/*
+ * A4 edge-to-edge print styling for zero-cost browser Print / Save PDF.
+ */
+@page {
+  size: A4;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  header,
+  footer,
+  .print-hidden,
+  [data-print-hide] {
+    display: none !important;
+  }
+
+  .invoice-live-preview {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    transform: none !important;
+    background: #ffffff !important;
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+
+  .invoice-live-preview [data-edit-field] {
+    outline: none !important;
+    background-color: transparent !important;
+    cursor: default !important;
+  }
+}

@@ -1,0 +1,95 @@
+"use client";
+
+import Link from "next/link";
+import { useFormContext, useWatch } from "react-hook-form";
+import { Download } from "lucide-react";
+
+// Components
+import { BaseButton, BillMintLogo, ThemeSwitcher } from "@/app/components";
+
+// Types
+import { InvoiceType } from "@/types";
+
+type DocumentType = "tax_invoice" | "bill_of_supply";
+
+const BaseNavbar = () => {
+    // Guard gracefully if rendered outside FormProvider
+    const formContext = useFormContext<InvoiceType>();
+    const documentType = useWatch({
+        control: formContext?.control,
+        name: "details.documentType",
+    }) as DocumentType | undefined;
+
+    const isGst = documentType !== "bill_of_supply";
+
+    const handleDownloadPdf = () => {
+        const form = document.getElementById(
+            "billmint-invoice-form"
+        ) as HTMLFormElement | null;
+        if (form) {
+            if (typeof form.requestSubmit === "function") {
+                form.requestSubmit();
+                return;
+            }
+            const submitBtn = form.querySelector<HTMLButtonElement>(
+                'button[type="submit"]'
+            );
+            if (submitBtn) {
+                submitBtn.click();
+                return;
+            }
+        }
+        const fallbackBtn = document.querySelector<HTMLButtonElement>(
+            'button[type="submit"]'
+        );
+        if (fallbackBtn) {
+            fallbackBtn.click();
+            return;
+        }
+        window.print();
+    };
+
+    return (
+        <header className="print-hidden sticky top-0 z-50 border-b border-border bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70">
+            <nav className="container flex h-16 items-center justify-between gap-3">
+                <Link href="/" className="flex shrink-0 items-center">
+                    <BillMintLogo />
+                </Link>
+
+                <div className="flex items-center gap-2 sm:gap-3">
+                    {/* Quiet read-only status indicator (form owns the single toggle) */}
+                    {formContext && (
+                        <span
+                            className="hidden items-center gap-1.5 rounded-full border border-border bg-muted/60 px-2.5 py-1 text-xs font-medium text-muted-foreground sm:inline-flex"
+                            aria-live="polite"
+                        >
+                            <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                    isGst
+                                        ? "bg-emerald-500"
+                                        : "bg-slate-400 dark:bg-slate-500"
+                                }`}
+                                aria-hidden="true"
+                            />
+                            {isGst ? "GST Tax Invoice" : "Bill of Supply"}
+                        </span>
+                    )}
+
+                    <ThemeSwitcher />
+
+                    <BaseButton
+                        type="button"
+                        onClick={handleDownloadPdf}
+                        className="bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 focus-visible:ring-emerald-500"
+                        size="sm"
+                    >
+                        <Download className="h-4 w-4" />
+                        <span className="hidden sm:inline">Download PDF</span>
+                    </BaseButton>
+                </div>
+            </nav>
+        </header>
+    );
+};
+
+export default BaseNavbar;

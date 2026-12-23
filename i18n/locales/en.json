@@ -1,0 +1,336 @@
+{
+  "form": {
+    "title": "Invoice",
+    "description": "Generate GST Invoice or Bill of Supply",
+    "newInvBadge": "New Invoice",
+    "wizard": {
+      "fromAndTo": "From & To",
+      "invoiceDetails": "Invoice Details",
+      "lineItems": "Line Items",
+      "paymentInfo": "UPI & Bank",
+      "summary": "Summary",
+      "next": "Next",
+      "back": "Back",
+      "stepLabel": "Step",
+      "hasErrors": "has errors",
+      "progressLabel": "Invoice form steps",
+      "backTooltip": "Go back to the previous step",
+      "nextTooltip": "Go to the next step",
+      "stateComplete": "complete",
+      "stateIncomplete": "incomplete",
+      "upNext": "Up next",
+      "sections": "Sections"
+    },
+    "steps": {
+      "fromAndTo": {
+        "billFrom": "Bill From (Seller)",
+        "billTo": "Bill To (Client)",
+        "name": "Business / Client Name",
+        "address": "Address",
+        "zipCode": "PIN Code",
+        "city": "City",
+        "country": "Country",
+        "email": "Email",
+        "phone": "Phone / WhatsApp",
+        "gstin": "GSTIN",
+        "state": "State",
+        "addCustomInput": "Add Custom Field",
+        "sender": "Seller",
+        "receiver": "Client"
+      },
+      "invoiceDetails": {
+        "heading": "Invoice Details",
+        "invoiceLogo": {
+          "label": "Business Logo",
+          "placeholder": "Click to upload logo"
+        },
+        "invoiceNumber": "Invoice Number",
+        "issuedDate": "Invoice Date",
+        "dueDate": "Due Date",
+        "currency": "Currency",
+        "placeOfSupply": "Place of Supply",
+        "reverseCharge": "Reverse Charge",
+        "documentType": "Document Type",
+        "taxInvoice": "Tax Invoice (GST)",
+        "billOfSupply": "Bill of Supply (Non-GST)"
+      },
+      "lineItems": {
+        "heading": "Items & Services",
+        "item": "Item",
+        "name": "Item Name",
+        "hsnSac": "HSN / SAC",
+        "quantity": "Quantity",
+        "rate": "Rate",
+        "total": "Total",
+        "description": "Description",
+        "addNewItem": "Add a new item",
+        "removeItem": "Remove item"
+      },
+      "paymentInfo": {
+        "heading": "UPI & Bank Details",
+        "upiId": "UPI ID",
+        "upiPayeeName": "UPI Payee Name",
+        "bankName": "Bank Name",
+        "accountName": "Account Name",
+        "accountNumber": "Account Number",
+        "ifscCode": "IFSC Code"
+      },
+      "summary": {
+        "heading": "Summary",
+        "signature": {
+          "heading": "Authorized Signatory",
+          "placeholder": "Click to add signature",
+          "description": "Choose a method to add your signature to the invoice",
+          "draw": "Draw",
+          "type": "Type",
+          "upload": "Upload"
+        },
+        "additionalNotes": "Additional Notes",
+        "paymentTerms": "Payment Terms",
+        "discount": "Discount",
+        "tax": "GST",
+        "cgst": "CGST",
+        "sgst": "SGST",
+        "igst": "IGST",
+        "shipping": "Shipping",
+        "subTotal": "Taxable Value",
+        "totalAmount": "Total Amount",
+        "includeTotalInWords": "Include Amount in Words?",
+        "yes": "Yes",
+        "no": "No",
+        "remove": "Remove",
+        "terms": {
+          "dueOnReceipt": "Due on receipt",
+          "net15": "Net 15",
+          "net30": "Net 30",
+          "net60": "Net 60"
+        }
+      }
+    },
+    "autosave": {
+      "saving": "Saving…",
+      "saved": "Saved",
+      "justNow": "just now"
+    }
+  },
+  "actions": {
+    "title": "Actions",
+    "description": "Operations and preview",
+    "loadInvoice": "Load Invoice",
+    "exportInvoice": "Export Invoice",
+    "newInvoice": "New Invoice",
+    "generatePdf": "Download PDF",
+    "pdfView": "PDF View",
+    "preview": "Preview",
+    "previewTitle": "Invoice preview",
+    "generatePdfLoading": "Generating…",
+    "generatePdfTooltip": "Generate your invoice PDF",
+    "loadInvoiceTooltip": "Open a saved invoice",
+    "exportInvoiceTooltip": "Export this invoice as JSON, CSV, or XML",
+    "newInvoiceTooltip": "Start a new blank invoice",
+    "resetForm": "Reset Form",
+    "resetFormTitle": "Reset form?",
+    "resetFormDescription": "This will clear all fields and the saved draft.",
+    "resetFormConfirm": "Reset",
+    "resetFormTooltip": "Clear every field and the saved draft",
+    "livePreview": "Live Preview",
+    "finalPdf": "Final PDF",
+    "backToLivePreview": "Back to Live Preview",
+    "previewInTab": "Preview",
+    "download": "Download",
+    "print": "Print / Save PDF",
+    "save": "Save",
+    "sendToMail": "Send to mail",
+    "shareWhatsApp": "Share on WhatsApp",
+    "openPdf": "Open PDF",
+    "pdfReady": "Your BillMint invoice PDF is ready.",
+    "previewInTabTooltip": "Preview invoice in a new tab",
+    "downloadTooltip": "Download invoice PDF",
+    "printTooltip": "Print or save as PDF directly from browser",
+    "saveTooltip": "Save invoice locally in browser",
+    "sendToMailTooltip": "Send invoice PDF via email",
+    "shareWhatsAppTooltip": "Share invoice summary on WhatsApp",
+    "importJson": "Import JSON",
+    "importJsonTooltip": "Import a BillMint JSON invoice file",
+    "moreActions": "More actions",
+    "fitToScreen": "Fit to screen",
+    "actualSize": "Actual size"
+  },
+  "footer": {
+    "developedBy": "BillMint — Fast, private GST & UPI invoicing for India.",
+    "guide": "How it works"
+  },
+  "voiceInput": {
+    "voiceInput": "Voice Input",
+    "tooltip": "Use voice recognition to quickly add line items",
+    "title": "Voice Input for Line Items",
+    "description": "Click the microphone button and start speaking. The system will automatically recognize and parse the item information.",
+    "notSupported": "Your browser does not support speech recognition. Please use Chrome browser.",
+    "error": "Speech recognition error",
+    "microphoneDenied": "Please allow microphone permission and try again",
+    "noMicrophone": "No microphone device detected",
+    "networkError": "Network connection error, please check your network",
+    "initFailed": "Speech recognition initialization failed",
+    "startFailed": "Failed to start speech recognition, please try again",
+    "emptyText": "Please record some voice content first",
+    "noItemsParsed": "No item information was recognized. Please try again.",
+    "browserHint": "Browser does not support speech recognition",
+    "useChrome": "Please use Chrome browser for speech recognition, or manually enter text below to parse.",
+    "manualInput": "Manual Text Input",
+    "manualPlaceholder": "Example: UI Design 1 quantity price 25000, Hosting 12 quantity price 500",
+    "listening": "Listening...",
+    "transcript": "Transcript",
+    "clear": "Clear",
+    "continueRecording": "Continue Recording",
+    "parse": "Parse Items",
+    "parsedItems": "Parsed Results",
+    "item": "Item",
+    "cancel": "Cancel",
+    "confirm": "Confirm Add"
+  },
+  "navbar": {
+    "settings": "Settings",
+    "openSettings": "Open settings",
+    "language": "Language"
+  },
+  "invoiceDocument": {
+    "invoiceNumber": "Invoice #",
+    "taxInvoiceTitle": "Tax Invoice",
+    "billOfSupplyTitle": "Bill of Supply",
+    "from": "Bill From",
+    "billTo": "Bill To",
+    "gstin": "GSTIN",
+    "placeOfSupply": "Place of Supply",
+    "reverseCharge": "Reverse Charge",
+    "invoiceDate": "Invoice Date",
+    "dueDate": "Due Date",
+    "item": "Item / Description",
+    "hsnSac": "HSN / SAC",
+    "qty": "Qty",
+    "rate": "Rate",
+    "amount": "Amount",
+    "subtotal": "Taxable Value",
+    "discount": "Discount",
+    "tax": "GST",
+    "cgst": "CGST",
+    "sgst": "SGST",
+    "igst": "IGST",
+    "shipping": "Shipping",
+    "total": "Total",
+    "totalInWords": "Amount in Words",
+    "additionalNotes": "Additional Notes",
+    "paymentTerms": "Payment Terms",
+    "signature": "Authorized Signatory",
+    "paymentInfoHeading": "Bank & UPI Payment Details",
+    "upiId": "UPI ID",
+    "scanToPay": "Scan to pay via UPI",
+    "bankName": "Bank",
+    "accountName": "Account Name",
+    "accountNumber": "Account No",
+    "ifscCode": "IFSC",
+    "contactHeading": "If you have any questions concerning this invoice, use the following contact information:",
+    "logoAlt": "Logo of {name}",
+    "signatureAlt": "Signature of {name}"
+  },
+  "gallery": {
+    "title": "Choose a template",
+    "description": "Pick a layout, then set the accent colour, typeface and density. Changes preview live.",
+    "templateLabel": "Template",
+    "changeTemplate": "Change template",
+    "accent": "Accent",
+    "font": "Font",
+    "density": "Density",
+    "comfortable": "Comfortable",
+    "compact": "Compact",
+    "spacious": "Spacious",
+    "customColor": "Custom colour",
+    "reset": "Reset",
+    "appearanceControls": "Appearance",
+    "changeAppearance": "Change the invoice's appearance"
+  },
+  "meta": {
+    "title": "BillMint | Bill in 30 seconds. Get paid via UPI.",
+    "description": "No OTP. No spam calls. Create GST Tax Invoices or Non-GST Bills of Supply with a dynamic UPI QR code inside every PDF. Free with no account.",
+    "ogTitle": "Bill in 30 seconds. Get paid via UPI.",
+    "ogDescription": "No OTP. No spam calls. GST Tax Invoices & Bills of Supply with dynamic UPI QR inside every PDF."
+  },
+  "landing": {
+    "h1": "Bill in 30 seconds. Get paid via UPI.",
+    "intro": "No OTP. No spam calls. Create GST Tax Invoices or Non-GST Bills of Supply with a dynamic UPI QR code inside every PDF. Start free with no account — sign in only when you upgrade to Pro for Cloud Sync, Auto Reminders, and Monthly CA Packs.",
+    "guideH1": "How BillMint works",
+    "guideIntro": "A quick guide to creating GST Tax Invoices and Non-GST Bills of Supply with BillMint, embedding UPI QR payment codes, exporting CA-ready CSVs, and sharing invoices via WhatsApp or email.",
+    "featuresHeading": "Built for Indian businesses & freelancers",
+    "features": {
+      "1": {
+        "title": "GST & Non-GST Ready",
+        "body": "Toggle between Tax Invoice (GST) and Bill of Supply (Non-GST) anytime. BillMint validates GSTIN format, auto-detects state codes, tracks Place of Supply and Reverse Charge, and calculates intra-state CGST + SGST or inter-state IGST automatically."
+      },
+      "2": {
+        "title": "Scannable UPI QR & Bank Details",
+        "body": "Add your UPI ID, payee name, bank account, and IFSC code. BillMint generates a live scannable UPI QR code right on the invoice so clients can pay instantly from GPay, PhonePe, Paytm, or BHIM."
+      },
+      "3": {
+        "title": "Instant A4 PDF & WhatsApp Share",
+        "body": "Download a crisp A4 PDF with embedded fonts, use zero-cost browser Print / Save PDF, export CA-ready GST CSV spreadsheets, or open WhatsApp with a pre-filled payment summary."
+      }
+    },
+    "howHeading": "How it works",
+    "how": {
+      "1": {
+        "title": "Enter business & GST details",
+        "body": "Choose Tax Invoice or Bill of Supply, fill in seller and client details (with GSTIN and State), set Place of Supply, and add line items with optional HSN/SAC codes."
+      },
+      "2": {
+        "title": "Add UPI ID & choose a template",
+        "body": "Enter your UPI ID and IFSC code to embed a live payment QR code. Pick from thirteen crisp A4 templates and customize the accent colour, font, and density."
+      },
+      "3": {
+        "title": "Download PDF or share on WhatsApp",
+        "body": "Generate your A4 PDF with one click, print directly from your browser, send via email, or share the invoice summary straight to your client on WhatsApp."
+      }
+    },
+    "faqHeading": "Frequently Asked Questions",
+    "faq": {
+      "1": {
+        "q": "Is BillMint free forever?",
+        "a": "Yes. Unlimited GST Tax Invoices and Non-GST Bills of Supply, dynamic UPI QR codes, automatic CGST/SGST or IGST splits, WhatsApp sharing, and CSV/JSON exports are free forever with no OTP and no spam calls."
+      },
+      "2": {
+        "q": "Do I need to sign up?",
+        "a": "No for Free — open BillMint and download your PDF immediately. Optional Google or email sign-in is only needed when you upgrade to Pro for Cloud Sync, Auto Payment Reminders, and Monthly CA Packs."
+      },
+      "3": {
+        "q": "Where is my invoice data stored?",
+        "a": "On the Free plan, your drafts, saved business profile, and client book are stored AES-256 encrypted locally in your browser. Nothing is uploaded to a server."
+      },
+      "4": {
+        "q": "Does the UPI QR code work with GPay, PhonePe, and Paytm?",
+        "a": "Yes. BillMint embeds a standard NPCI upi://pay QR code directly inside every PDF with your UPI ID, payee name, exact invoice amount, and invoice number note."
+      },
+      "5": {
+        "q": "Does BillMint support both GST Tax Invoices and Non-GST Bills of Supply?",
+        "a": "Yes. Switch between Tax Invoice (GST) and Bill of Supply (Non-GST) with one tap. BillMint handles GSTIN validation, Place of Supply, Reverse Charge, HSN/SAC codes, and intra-state CGST + SGST vs inter-state IGST splits automatically."
+      }
+    }
+  },
+  "clients": {
+    "emptyTooltip": "Save a client first to reuse it here",
+    "heading": "Saved clients",
+    "pick": "Clients",
+    "pickTooltip": "Fill these fields from a saved client",
+    "remove": "Remove",
+    "save": "Save client",
+    "saveTooltip": "Save this client to reuse on your next invoice",
+    "saved": "Saved"
+  },
+  "senders": {
+    "emptyTooltip": "Save your details first to reuse them here",
+    "heading": "Saved senders",
+    "pick": "Senders",
+    "pickTooltip": "Fill these fields from a saved sender",
+    "remove": "Remove",
+    "save": "Save sender",
+    "saveTooltip": "Save these details to reuse on your next invoice",
+    "saved": "Saved"
+  }
+}
