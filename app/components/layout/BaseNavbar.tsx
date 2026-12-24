@@ -1,8 +1,11 @@
 "use client";
 
-import Link from "next/link";
+import { Link, usePathname } from "@/i18n/navigation";
 import { useFormContext, useWatch } from "react-hook-form";
 import { Download } from "lucide-react";
+
+// Contexts
+import { useInvoiceContext } from "@/contexts/InvoiceContext";
 
 // Components
 import BaseButton from "@/app/components/reusables/BaseButton";
@@ -15,6 +18,11 @@ import { InvoiceType } from "@/types";
 type DocumentType = "tax_invoice" | "bill_of_supply";
 
 const BaseNavbar = () => {
+    const pathname = usePathname();
+    const isBuilderRoute = pathname === "/";
+
+    const { invoicePdfLoading, warmPdfBrowser } = useInvoiceContext();
+
     // Guard gracefully if rendered outside FormProvider
     const formContext = useFormContext<InvoiceType>();
     const documentType = useWatch({
@@ -25,6 +33,7 @@ const BaseNavbar = () => {
     const isGst = documentType !== "bill_of_supply";
 
     const handleDownloadPdf = () => {
+        if (!isBuilderRoute) return;
         const form = document.getElementById(
             "billmint-invoice-form"
         ) as HTMLFormElement | null;
@@ -38,31 +47,47 @@ const BaseNavbar = () => {
             );
             if (submitBtn) {
                 submitBtn.click();
-                return;
             }
         }
-        const fallbackBtn = document.querySelector<HTMLButtonElement>(
-            'button[type="submit"]'
-        );
-        if (fallbackBtn) {
-            fallbackBtn.click();
-            return;
-        }
-        window.print();
     };
 
     return (
         <header className="print-hidden sticky top-0 z-50 border-b border-border bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70">
             <nav className="container flex h-16 items-center justify-between gap-3">
-                <Link href="/" className="flex shrink-0 items-center">
-                    <BillMintLogo />
-                </Link>
+                <div className="flex items-center gap-6">
+                    <Link href="/" className="flex shrink-0 items-center">
+                        <BillMintLogo />
+                    </Link>
+
+                    <div className="hidden items-center gap-3 sm:flex">
+                        <Link
+                            href="/tools"
+                            className={`inline-flex min-h-9 items-center px-2 py-1.5 text-sm font-medium transition-colors hover:text-foreground ${
+                                pathname?.startsWith("/tools")
+                                    ? "text-foreground"
+                                    : "text-muted-foreground"
+                            }`}
+                        >
+                            Tools
+                        </Link>
+                        <Link
+                            href="/pricing"
+                            className={`inline-flex min-h-9 items-center px-2 py-1.5 text-sm font-medium transition-colors hover:text-foreground ${
+                                pathname?.startsWith("/pricing")
+                                    ? "text-foreground"
+                                    : "text-muted-foreground"
+                            }`}
+                        >
+                            Pricing
+                        </Link>
+                    </div>
+                </div>
 
                 <div className="flex items-center gap-2 sm:gap-3">
                     {/* Quiet read-only status indicator (form owns the single toggle) */}
-                    {formContext && (
+                    {isBuilderRoute && formContext && (
                         <span
-                            className="hidden items-center gap-1.5 rounded-full border border-border bg-muted/60 px-2.5 py-1 text-xs font-medium text-muted-foreground sm:inline-flex"
+                            className="hidden items-center gap-1.5 rounded-full border border-border bg-muted/60 px-2.5 py-1 text-xs font-medium text-muted-foreground md:inline-flex"
                             aria-live="polite"
                         >
                             <span
@@ -79,15 +104,23 @@ const BaseNavbar = () => {
 
                     <ThemeSwitcher />
 
-                    <BaseButton
-                        type="button"
-                        onClick={handleDownloadPdf}
-                        className="bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 focus-visible:ring-emerald-500"
-                        size="sm"
-                    >
-                        <Download className="h-4 w-4" />
-                        <span className="hidden sm:inline">Download PDF</span>
-                    </BaseButton>
+                    {isBuilderRoute && (
+                        <BaseButton
+                            type="button"
+                            variant="brand"
+                            onClick={handleDownloadPdf}
+                            onMouseEnter={warmPdfBrowser}
+                            onFocus={warmPdfBrowser}
+                            loading={invoicePdfLoading}
+                            aria-label="Download PDF"
+                            size="sm"
+                        >
+                            <Download className="h-4 w-4" />
+                            <span className="hidden sm:inline">
+                                Download PDF
+                            </span>
+                        </BaseButton>
+                    )}
                 </div>
             </nav>
         </header>

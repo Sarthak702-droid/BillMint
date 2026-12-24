@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "zod/v3";
 
 // Variables
 import { DATE_OPTIONS, SIGNATURE_FONTS } from "@/lib/variables";

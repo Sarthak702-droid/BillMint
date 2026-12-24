@@ -32,7 +32,14 @@ import {
 import { cn } from "@/lib/utils";
 
 // Icons
-import { Building2, Check, Contact, Trash2, UserPlus } from "lucide-react";
+import {
+    BookmarkCheck,
+    Building2,
+    Check,
+    Contact,
+    Trash2,
+    UserPlus,
+} from "lucide-react";
 
 // Types
 import type { InvoiceType } from "@/types";
@@ -52,7 +59,13 @@ import type { InvoiceType } from "@/types";
  *
  * Stored in the browser alongside the saved invoices — see lib/partyStore.ts
  */
-const PartyPicker = ({ kind }: { kind: PartyKind }) => {
+const PartyPicker = ({
+    kind,
+    onSaveDefault,
+}: {
+    kind: PartyKind;
+    onSaveDefault?: () => void;
+}) => {
     const { getValues, setValue, watch } = useFormContext<InvoiceType>();
     const { _t } = useTranslationContext();
     const { partySaved, partyRemoved } = useToasts();
@@ -220,6 +233,20 @@ const PartyPicker = ({ kind }: { kind: PartyKind }) => {
                 <UserPlus className="h-4 w-4" />
                 {label("save")}
             </BaseButton>
+
+            {kind === "sender" && onSaveDefault && (
+                <BaseButton
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+                    disabled={!canSave}
+                    onClick={onSaveDefault}
+                    aria-label="Set as default sender"
+                    tooltipLabel="Set as default sender for new invoices"
+                >
+                    <BookmarkCheck className="h-4 w-4" />
+                </BaseButton>
+            )}
 
             {isSaved && (
                 <span className="flex items-center gap-1 text-xs text-muted-foreground">

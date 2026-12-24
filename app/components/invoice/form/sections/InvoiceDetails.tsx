@@ -11,6 +11,13 @@ import {
     FormLabel,
     FormMessage,
 } from "@/components/ui/form";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 
 // Components
@@ -54,7 +61,35 @@ const InvoiceDetails = () => {
         name: "details.documentType",
         control,
     });
+    const invoiceDate = useWatch({
+        name: "details.invoiceDate",
+        control,
+    });
+    const dueDate = useWatch({
+        name: "details.dueDate",
+        control,
+    });
     const isBillOfSupply = documentType === "bill_of_supply";
+
+    const activeDueOffsetDays = (() => {
+        if (!invoiceDate || !dueDate) return null;
+        const start = new Date(invoiceDate);
+        const end = new Date(dueDate);
+        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+            return null;
+        }
+        const startMidnight = new Date(
+            start.getFullYear(),
+            start.getMonth(),
+            start.getDate()
+        ).getTime();
+        const endMidnight = new Date(
+            end.getFullYear(),
+            end.getMonth(),
+            end.getDate()
+        ).getTime();
+        return Math.round((endMidnight - startMidnight) / 86_400_000);
+    })();
 
     const applyDueOffset = (days: number) => {
         const rawInvoiceDate = getValues("details.invoiceDate");
@@ -113,16 +148,24 @@ const InvoiceDetails = () => {
                         label={_t("form.steps.invoiceDetails.dueDate")}
                     />
                     <div className="flex flex-wrap items-center gap-1.5 shell:@[20rem]:ps-[7.75rem] @xl:ps-[calc(42.5%+1rem)]">
-                        {DUE_DATE_CHIPS.map((chip) => (
-                            <button
-                                key={chip.label}
-                                type="button"
-                                onClick={() => applyDueOffset(chip.days)}
-                                className="rounded-md border border-border bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-slate-400 hover:bg-card hover:text-foreground dark:hover:border-slate-600"
-                            >
-                                {chip.label}
-                            </button>
-                        ))}
+                        {DUE_DATE_CHIPS.map((chip) => {
+                            const isActive = activeDueOffsetDays === chip.days;
+                            return (
+                                <button
+                                    key={chip.label}
+                                    type="button"
+                                    aria-pressed={isActive}
+                                    onClick={() => applyDueOffset(chip.days)}
+                                    className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                        isActive
+                                            ? "border-emerald-600/40 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                            : "border-border bg-muted/50 text-muted-foreground hover:border-slate-400 hover:bg-card hover:text-foreground dark:hover:border-slate-600"
+                                    }`}
+                                >
+                                    {chip.label}
+                                </button>
+                            );
+                        })}
                     </div>
 
                     <CurrencySelector
@@ -143,25 +186,23 @@ const InvoiceDetails = () => {
                                                 Place of Supply:
                                             </FormLabel>
                                             <div className={fieldControl}>
-                                                <FormControl>
-                                                    <select
-                                                        {...field}
-                                                        value={
-                                                            field.value ?? ""
-                                                        }
-                                                        onChange={(e) =>
-                                                            field.onChange(
-                                                                e.target.value
-                                                            )
-                                                        }
-                                                        className="h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm ring-offset-background transition-colors hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 dark:hover:border-slate-600"
-                                                    >
-                                                        <option value="">
-                                                            Select state
-                                                        </option>
+                                                <Select
+                                                    value={
+                                                        field.value || undefined
+                                                    }
+                                                    onValueChange={
+                                                        field.onChange
+                                                    }
+                                                >
+                                                    <FormControl>
+                                                        <SelectTrigger className="h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm ring-offset-background transition-colors hover:border-slate-400 focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 dark:hover:border-slate-600">
+                                                            <SelectValue placeholder="Select state" />
+                                                        </SelectTrigger>
+                                                    </FormControl>
+                                                    <SelectContent className="max-h-72">
                                                         {INDIAN_STATES.map(
                                                             (state) => (
-                                                                <option
+                                                                <SelectItem
                                                                     key={
                                                                         state.code
                                                                     }
@@ -172,11 +213,11 @@ const InvoiceDetails = () => {
                                                                     {state.code}{" "}
                                                                     -{" "}
                                                                     {state.name}
-                                                                </option>
+                                                                </SelectItem>
                                                             )
                                                         )}
-                                                    </select>
-                                                </FormControl>
+                                                    </SelectContent>
+                                                </Select>
                                                 <FormMessage />
                                             </div>
                                         </div>
