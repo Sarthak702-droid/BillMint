@@ -47,9 +47,12 @@ export async function generateMetadata(props: {
     };
 }
 
+import { setRequestLocale } from "next-intl/server";
+
 export default async function GstCalculatorPage(props: {
     params: Promise<{ locale: string }>;
 }) {
     const { locale } = await props.params;
+    setRequestLocale(locale);
     return <GstCalculatorClient locale={locale} />;
 }

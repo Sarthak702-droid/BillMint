@@ -50,9 +50,12 @@ export async function generateMetadata(props: {
     };
 }
 
+import { setRequestLocale } from "next-intl/server";
+
 export default async function UpiQrGeneratorPage(props: {
     params: Promise<{ locale: string }>;
 }) {
     const { locale } = await props.params;
+    setRequestLocale(locale);
     return <UpiQrGeneratorClient locale={locale} />;
 }
