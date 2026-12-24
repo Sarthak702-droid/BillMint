@@ -11,6 +11,13 @@ import {
     FormLabel,
     FormMessage,
 } from "@/components/ui/form";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 
 // Components
 import {
@@ -151,51 +158,48 @@ const BillToSection = () => {
                                         State:
                                     </FormLabel>
                                     <div className={fieldControl}>
-                                        <FormControl>
-                                            <select
-                                                {...field}
-                                                value={field.value ?? ""}
-                                                onChange={(e) => {
-                                                    const nextState =
-                                                        e.target.value;
-                                                    const prevReceiverState =
-                                                        field.value;
-                                                    const currentPos =
-                                                        getValues(
-                                                            "details.placeOfSupply"
-                                                        );
-                                                    field.onChange(nextState);
-                                                    if (
-                                                        nextState &&
-                                                        (!currentPos ||
-                                                            currentPos ===
-                                                                prevReceiverState)
-                                                    ) {
-                                                        setValue(
-                                                            "details.placeOfSupply",
-                                                            nextState,
-                                                            {
-                                                                shouldDirty: true,
-                                                            }
-                                                        );
-                                                    }
-                                                }}
-                                                className="h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm ring-offset-background transition-colors hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 dark:hover:border-slate-600"
-                                            >
-                                                <option value="">
-                                                    Select state
-                                                </option>
+                                        <Select
+                                            value={field.value || undefined}
+                                            onValueChange={(nextState) => {
+                                                const prevReceiverState =
+                                                    field.value;
+                                                const currentPos = getValues(
+                                                    "details.placeOfSupply"
+                                                );
+                                                field.onChange(nextState);
+                                                if (
+                                                    nextState &&
+                                                    (!currentPos ||
+                                                        currentPos ===
+                                                            prevReceiverState)
+                                                ) {
+                                                    setValue(
+                                                        "details.placeOfSupply",
+                                                        nextState,
+                                                        {
+                                                            shouldDirty: true,
+                                                        }
+                                                    );
+                                                }
+                                            }}
+                                        >
+                                            <FormControl>
+                                                <SelectTrigger className="h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm ring-offset-background transition-colors hover:border-slate-400 focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 dark:hover:border-slate-600">
+                                                    <SelectValue placeholder="Select state" />
+                                                </SelectTrigger>
+                                            </FormControl>
+                                            <SelectContent className="max-h-72">
                                                 {INDIAN_STATES.map((state) => (
-                                                    <option
+                                                    <SelectItem
                                                         key={state.code}
                                                         value={state.code}
                                                     >
                                                         {state.code} -{" "}
                                                         {state.name}
-                                                    </option>
+                                                    </SelectItem>
                                                 ))}
-                                            </select>
-                                        </FormControl>
+                                            </SelectContent>
+                                        </Select>
                                         <FormMessage />
                                     </div>
                                 </div>

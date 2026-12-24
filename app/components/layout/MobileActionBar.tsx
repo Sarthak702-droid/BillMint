@@ -30,7 +30,7 @@ import { Eye, FileInput, MessageCircle, Printer } from "lucide-react";
  * `fixed`, so its position in the DOM has no bearing on layout.
  */
 const MobileActionBar = () => {
-    const { invoicePdfLoading } = useInvoiceContext();
+    const { invoicePdfLoading, warmPdfBrowser } = useInvoiceContext();
     const { getValues } = useFormContext<InvoiceType>();
 
     const { _t } = useTranslationContext();
@@ -50,18 +50,15 @@ const MobileActionBar = () => {
 
     return (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 xl:hidden">
-            <div className="pb-safe flex items-center gap-2 px-3 py-3">
+            <div className="pb-safe flex items-center gap-2 px-3 py-2.5">
                 <MobilePreviewSheet>
                     <BaseButton
                         variant="outline"
-                        // whitespace-nowrap: at 375px the buttons split the
-                        // row and the labels wrapped inside a fixed-height
-                        // button, so the second line was clipped.
-                        className="flex-1 whitespace-nowrap"
-                        size="lg"
+                        className="flex-1 whitespace-nowrap px-3 text-sm"
+                        size="default"
                         disabled={invoicePdfLoading}
                     >
-                        <Eye className="h-5 w-5" />
+                        <Eye className="h-4 w-4 shrink-0" />
                         {_t("actions.preview")}
                     </BaseButton>
                 </MobilePreviewSheet>
@@ -69,33 +66,36 @@ const MobileActionBar = () => {
                 <BaseButton
                     variant="outline"
                     size="icon"
-                    className="h-11 w-11 shrink-0"
+                    className="h-10 w-10 shrink-0"
                     aria-label="Share on WhatsApp"
                     tooltipLabel="Share on WhatsApp"
                     onClick={handleShareWhatsApp}
                 >
-                    <MessageCircle className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                    <MessageCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 </BaseButton>
 
                 <BaseButton
                     variant="outline"
                     size="icon"
-                    className="h-11 w-11 shrink-0"
+                    className="h-10 w-10 shrink-0"
                     aria-label="Print / Save PDF"
                     tooltipLabel="Print / Save PDF"
                     onClick={handlePrintSavePdf}
                 >
-                    <Printer className="h-5 w-5" />
+                    <Printer className="h-4 w-4" />
                 </BaseButton>
 
                 <BaseButton
                     type="submit"
-                    className="flex-1 whitespace-nowrap bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-                    size="lg"
+                    variant="brand"
+                    className="flex-1 whitespace-nowrap px-3 text-sm"
+                    size="default"
+                    onPointerDown={warmPdfBrowser}
+                    onFocus={warmPdfBrowser}
                     loading={invoicePdfLoading}
                     loadingText={_t("actions.generatePdfLoading")}
                 >
-                    <FileInput className="h-5 w-5" />
+                    <FileInput className="h-4 w-4 shrink-0" />
                     {_t("actions.generatePdf")}
                 </BaseButton>
             </div>
