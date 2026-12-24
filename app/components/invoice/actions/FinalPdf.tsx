@@ -55,10 +55,6 @@ export default function FinalPdf() {
         });
     };
 
-    const handlePrintSavePdf = () => {
-        window.print();
-    };
-
     return (
         <>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -69,83 +65,75 @@ export default function FinalPdf() {
                 </BaseButton>
             </div>
 
-            {/* Buttons */}
-            <div className="my-1 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-                <BaseButton
-                    tooltipLabel={_t("actions.previewInTabTooltip")}
-                    onClick={previewPdfInTab}
-                    size="sm"
-                    variant={"outline"}
-                    className="w-full sm:w-auto"
-                >
-                    <Eye className="h-4 w-4" />
-                    {_t("actions.previewInTab")}
-                </BaseButton>
-                <BaseButton
-                    tooltipLabel={_t("actions.downloadTooltip")}
-                    onClick={downloadPdf}
-                    size="sm"
-                    className="w-full bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 sm:w-auto"
-                >
-                    <DownloadCloudIcon className="h-4 w-4" />
-                    {_t("actions.download")}
-                </BaseButton>
-
-                <BaseButton
-                    tooltipLabel="Share on WhatsApp"
-                    onClick={handleShareWhatsApp}
-                    size="sm"
-                    variant={"outline"}
-                    className="w-full sm:w-auto"
-                >
-                    <MessageCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                    Share on WhatsApp
-                </BaseButton>
-
-                <BaseButton
-                    tooltipLabel="Print / Save PDF"
-                    onClick={handlePrintSavePdf}
-                    size="sm"
-                    variant={"outline"}
-                    className="w-full sm:w-auto"
-                >
-                    <Printer className="h-4 w-4" />
-                    Print / Save PDF
-                </BaseButton>
-
-                <BaseButton
-                    tooltipLabel={_t("actions.printTooltip")}
-                    onClick={printPdf}
-                    size="sm"
-                    variant={"outline"}
-                    className="w-full sm:w-auto"
-                >
-                    <Printer className="h-4 w-4" />
-                    {_t("actions.print")}
-                </BaseButton>
-
-                <BaseButton
-                    tooltipLabel={_t("actions.saveTooltip")}
-                    onClick={saveInvoice}
-                    size="sm"
-                    variant={"outline"}
-                    className="w-full sm:w-auto"
-                >
-                    <BookmarkIcon className="h-4 w-4" />
-                    {_t("actions.save")}
-                </BaseButton>
-
-                <SendPdfToEmailModal sendPdfToMail={sendPdfToMail}>
+            {/* Primary actions */}
+            <div className="my-1 flex flex-col gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
                     <BaseButton
-                        tooltipLabel={_t("actions.sendToMailTooltip")}
+                        tooltipLabel={_t("actions.downloadTooltip")}
+                        onClick={downloadPdf}
                         size="sm"
-                        variant={"outline"}
-                        className="col-span-2 w-full sm:w-auto"
+                        variant="brand"
+                        className="w-full sm:w-auto"
                     >
-                        <Mail className="h-4 w-4" />
-                        {_t("actions.sendToMail")}
+                        <DownloadCloudIcon className="h-4 w-4" />
+                        {_t("actions.download")}
                     </BaseButton>
-                </SendPdfToEmailModal>
+
+                    <BaseButton
+                        tooltipLabel="Share on WhatsApp"
+                        onClick={handleShareWhatsApp}
+                        size="sm"
+                        variant="outline"
+                        className="w-full border-emerald-600/30 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-500/30 dark:text-emerald-400 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-300 sm:w-auto"
+                    >
+                        <MessageCircle className="h-4 w-4" />
+                        Share on WhatsApp
+                    </BaseButton>
+                </div>
+
+                {/* Secondary actions */}
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2">
+                    <BaseButton
+                        tooltipLabel={_t("actions.previewInTabTooltip")}
+                        onClick={previewPdfInTab}
+                        size="sm"
+                        variant="ghost"
+                    >
+                        <Eye className="h-4 w-4" />
+                        {_t("actions.previewInTab")}
+                    </BaseButton>
+
+                    <BaseButton
+                        tooltipLabel={_t("actions.printTooltip")}
+                        onClick={printPdf}
+                        size="sm"
+                        variant="ghost"
+                    >
+                        <Printer className="h-4 w-4" />
+                        {_t("actions.print")}
+                    </BaseButton>
+
+                    <BaseButton
+                        tooltipLabel={_t("actions.saveTooltip")}
+                        onClick={saveInvoice}
+                        size="sm"
+                        variant="ghost"
+                    >
+                        <BookmarkIcon className="h-4 w-4" />
+                        {_t("actions.save")}
+                    </BaseButton>
+
+                    <SendPdfToEmailModal sendPdfToMail={sendPdfToMail}>
+                        <BaseButton
+                            tooltipLabel={_t("actions.sendToMailTooltip")}
+                            size="sm"
+                            variant="ghost"
+                        >
+                            <Mail className="h-4 w-4" />
+                            {_t("actions.sendToMail")}
+                        </BaseButton>
+                    </SendPdfToEmailModal>
+                </div>
             </div>
 
             {/*

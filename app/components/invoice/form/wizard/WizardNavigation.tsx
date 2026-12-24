@@ -1,6 +1,7 @@
 "use client";
 
 // Contexts
+import { useInvoiceContext } from "@/contexts/InvoiceContext";
 import { useWizard } from "@/contexts/WizardContext";
 import { useTranslationContext } from "@/contexts/TranslationContext";
 
@@ -11,11 +12,12 @@ import { BaseButton } from "@/app/components";
 import { WIZARD_STEPS } from "@/lib/wizardSteps";
 
 // Icons
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, FileInput } from "lucide-react";
 
 const WizardNavigation = () => {
     const { activeStep, isFirstStep, isLastStep, previousStep, nextStep } =
         useWizard();
+    const { invoicePdfLoading } = useInvoiceContext();
 
     const { _t } = useTranslationContext();
 
@@ -46,7 +48,17 @@ const WizardNavigation = () => {
                 <span />
             )}
 
-            {!isLastStep && (
+            {isLastStep ? (
+                <BaseButton
+                    type="submit"
+                    variant="brand"
+                    loading={invoicePdfLoading}
+                    loadingText={_t("actions.generatePdfLoading")}
+                >
+                    <FileInput className="h-4 w-4" />
+                    {_t("actions.generatePdf")}
+                </BaseButton>
+            ) : (
                 <div className="flex items-center gap-3">
                     {/*
                      * Names what comes next. The stepper showed numbers only,

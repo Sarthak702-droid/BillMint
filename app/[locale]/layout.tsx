@@ -32,6 +32,7 @@ import { Analytics } from "@vercel/analytics/react";
 import type { Metadata } from "next";
 // Next Intl
 import { NextIntlClientProvider } from "next-intl";
+import { setRequestLocale } from "next-intl/server";
 import { getMessages } from "@/i18n/messages";
 import { notFound } from "next/navigation";
 
@@ -106,6 +107,8 @@ export default async function LocaleLayout(props: {
     const params = await props.params;
 
     const { locale } = params;
+
+    setRequestLocale(locale);
 
     const { children } = props;
 

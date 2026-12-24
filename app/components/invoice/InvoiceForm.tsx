@@ -214,7 +214,7 @@ const InvoiceForm = () => {
             </div>
 
             {/* Sticky Live Summary Strip */}
-            <div className="sticky bottom-0 z-10 mt-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card/95 px-4 py-2.5 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-card/85 shell:mt-0 shell:rounded-none shell:border-x-0 shell:border-b-0 shell:px-5 shell:shadow-none">
+            <div className="sticky bottom-[68px] z-10 mt-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card/95 px-4 py-2.5 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-card/85 xl:bottom-0 shell:mt-0 shell:rounded-none shell:border-x-0 shell:border-b-0 shell:px-5 shell:shadow-none">
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     <span className="inline-flex items-center rounded-md border border-border bg-muted/60 px-2 py-0.5 font-medium text-foreground">
                         {taxModeBadge}
