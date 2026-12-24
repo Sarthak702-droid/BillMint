@@ -1,10 +1,10 @@
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 
 WORKDIR /app
 
 # `npm ci` installs exactly what package-lock.json pins, so image builds are
 # reproducible — `npm install` was free to resolve newer versions.
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 RUN npm ci
 
 COPY . .
@@ -17,7 +17,7 @@ RUN npm run build
 RUN npm prune --omit=dev
 
 
-FROM node:22-alpine AS production
+FROM node:24-alpine AS production
 
 WORKDIR /app
 
