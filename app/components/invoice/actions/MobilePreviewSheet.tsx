@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/sheet";
 
 // Components
-import { PdfViewer } from "@/app/components";
+import { PdfViewer, TemplateGallery } from "@/app/components";
 
 // Contexts
 import { useTranslationContext } from "@/contexts/TranslationContext";
@@ -40,8 +40,9 @@ const MobilePreviewSheet = ({ children }: MobilePreviewSheetProps) => {
                 side="bottom"
                 className="flex h-[92dvh] flex-col rounded-t-xl p-0"
             >
-                <SheetHeader className="shrink-0 border-b px-4 py-3 text-start">
+                <SheetHeader className="shrink-0 space-y-2 border-b px-4 py-3 text-start">
                     <SheetTitle>{_t("actions.previewTitle")}</SheetTitle>
+                    {open && <TemplateGallery variant="chips" />}
                 </SheetHeader>
 
                 <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6">

@@ -17,6 +17,7 @@
     "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {
+    "@better-auth/infra": "^0.4.36",
     "@dnd-kit/core": "^6.1.0",
     "@dnd-kit/sortable": "^8.0.0",
     "@dnd-kit/utilities": "^3.2.2",
@@ -41,8 +42,10 @@
     "@types/node": "20.6.2",
     "@vercel/analytics": "^1.1.1",
     "autoprefixer": "10.4.15",
+    "better-auth": "^1.7.32",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.0.0",
+    "date-fns": "^2.30.0",
     "lucide-react": "^0.279.0",
     "next": "15.5.31",
     "next-intl": "^4.1.0",
@@ -65,7 +68,7 @@
     "typescript": "5.2.2",
     "use-debounce": "^10.0.0",
     "xml2js": "^0.6.2",
-    "zod": "^3.22.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@fontsource/alex-brush": "5.1.0",
