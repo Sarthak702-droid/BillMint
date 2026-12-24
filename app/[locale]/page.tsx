@@ -1,3 +1,5 @@
+import { setRequestLocale } from "next-intl/server";
+
 // Components
 import InvoiceMain from "@/app/components/invoice/InvoiceMain";
 import LandingContent from "@/app/components/layout/LandingContent";
@@ -9,6 +11,7 @@ export default async function Home(props: {
     params: Promise<{ locale: string }>;
 }) {
     const { locale } = await props.params;
+    setRequestLocale(locale);
 
     return (
         <>

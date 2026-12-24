@@ -73,6 +73,7 @@ const defaultInvoiceContext = {
   draftPending: false,
   onFormSubmit: (_values: InvoiceType) => {},
   newInvoice: () => {},
+  warmPdfBrowser: () => {},
   generatePdf: async (_data: InvoiceType) => {},
   removeFinalPdf: () => {},
   downloadPdf: () => {},
@@ -133,28 +134,16 @@ export const InvoiceContextProvider = ({
     };
   }, []);
 
-  useEffect(() => {
-    // Skip auto-warming Chromium in local dev so it doesn't compete with compilation.
-    if (process.env.NODE_ENV !== "production") return;
+  const warmedBrowserRef = useRef(false);
 
-    const controller = new AbortController();
-    const warm = () => {
-      fetch(WARM_BROWSER_API, { signal: controller.signal }).catch(() => {});
-    };
-
-    if (typeof window !== "undefined" && "requestIdleCallback" in window) {
-      const id = window.requestIdleCallback(warm, { timeout: 2000 });
-      return () => {
-        window.cancelIdleCallback(id);
-        controller.abort();
-      };
-    }
-
-    const timer = setTimeout(warm, 2000);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
+  const warmPdfBrowser = useCallback(() => {
+    // Only warm Chromium once per session in production on explicit user intent
+    // (hover/focus/click on Download PDF), rather than on every page load.
+    if (process.env.NODE_ENV !== "production" || warmedBrowserRef.current) return;
+    warmedBrowserRef.current = true;
+    fetch(WARM_BROWSER_API).catch(() => {
+      warmedBrowserRef.current = false;
+    });
   }, []);
 
   const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
@@ -501,6 +490,7 @@ export const InvoiceContextProvider = ({
         draftPending,
         onFormSubmit,
         newInvoice,
+        warmPdfBrowser,
         generatePdf,
         removeFinalPdf,
         downloadPdf,

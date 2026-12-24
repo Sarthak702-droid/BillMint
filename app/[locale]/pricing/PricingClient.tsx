@@ -1,18 +1,17 @@
 "use client";
 
-import { useState } from "react";
-import {
-    ArrowLeft,
-    Check,
-    KeyRound,
-    ShieldCheck,
-    Sparkles,
-} from "lucide-react";
+import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import { ArrowLeft, Check, KeyRound, ShieldCheck } from "lucide-react";
 
 import { Link } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
-import ProModal from "@/app/components/modals/pro/ProModal";
 import type { ProPlanId } from "@/lib/proStore";
+
+const ProModal = dynamic(
+    () => import("@/app/components/modals/pro/ProModal"),
+    { ssr: false }
+);
 
 type BillingCycle = "monthly" | "yearly";
 
@@ -64,6 +63,24 @@ export default function PricingClient() {
         setModalOpen(true);
     };
 
+    useEffect(() => {
+        const url = new URL(window.location.href);
+        const intent = url.searchParams.get("billmintPro");
+        if (intent === "activate") {
+            openActivate();
+        } else if (
+            intent === "pro_monthly" || intent === "pro_yearly" ||
+            intent === "agency" || intent === "founding_lifetime"
+        ) {
+            if (intent === "pro_monthly") setCycle("monthly");
+            openWaitlist(intent);
+        } else {
+            return;
+        }
+        url.searchParams.delete("billmintPro");
+        window.history.replaceState(window.history.state, "", url);
+    }, []);
+
     const proPrice = cycle === "yearly" ? "₹1,499" : "₹199";
     const proSuffix = cycle === "yearly" ? "/yr" : "/mo";
     const agencyPrice = cycle === "yearly" ? "₹3,999" : "₹499";
@@ -82,10 +99,9 @@ export default function PricingClient() {
 
                 {/* Header */}
                 <div className="mx-auto mt-8 max-w-2xl text-center">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                         Simple, honest Indian pricing
-                    </span>
+                    </p>
                     <h1 className="mt-4 text-3xl font-bold tracking-tight text-foreground md:text-5xl">
                         Free to invoice. Pro to get paid faster.
                     </h1>
@@ -166,8 +182,7 @@ export default function PricingClient() {
 
                     {/* Pro (Recommended) */}
                     <section className="relative flex flex-col rounded-2xl border-2 border-emerald-600 bg-card p-7 shadow-lg dark:border-emerald-500">
-                        <span className="absolute -top-3 left-6 inline-flex items-center gap-1 rounded-full bg-emerald-700 px-3 py-0.5 text-xs font-semibold text-white dark:bg-emerald-600">
-                            <Sparkles className="h-3 w-3" />
+                        <span className="absolute -top-3 left-6 rounded-md bg-emerald-700 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-white dark:bg-emerald-600">
                             Recommended
                         </span>
 
@@ -199,6 +214,7 @@ export default function PricingClient() {
 
                         <Button
                             type="button"
+                            variant="brand"
                             onClick={() =>
                                 openWaitlist(
                                     cycle === "yearly"
@@ -206,7 +222,7 @@ export default function PricingClient() {
                                         : "pro_monthly"
                                 )
                             }
-                            className="mt-8 w-full bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                            className="mt-8 w-full"
                         >
                             Join Pro Waitlist
                         </Button>
@@ -275,8 +291,8 @@ export default function PricingClient() {
                     <div className="mt-5 flex flex-wrap gap-3 md:mt-0 md:shrink-0">
                         <Button
                             type="button"
+                            variant="brand"
                             onClick={() => openWaitlist("founding_lifetime")}
-                            className="bg-emerald-600 text-white hover:bg-emerald-500"
                         >
                             Reserve Founding Spot
                         </Button>
@@ -316,6 +332,7 @@ export default function PricingClient() {
                 </div>
             </div>
 
+            {/* Mount while closed so the session check starts before the click. */}
             <ProModal
                 open={modalOpen}
                 onOpenChange={setModalOpen}
