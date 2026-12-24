@@ -33,7 +33,10 @@ const InvoiceMain = () => {
 
     return (
         <Form {...formContext}>
-            <form onSubmit={handleSubmit(onFormSubmit, formValidationError)}>
+            <form
+                id="billmint-invoice-form"
+                onSubmit={handleSubmit(onFormSubmit, formValidationError)}
+            >
                 {/*
                  * Mobile-first single column; two columns only at xl, where
                  * there is room for the form and the live preview side by side.

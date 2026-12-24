@@ -47,7 +47,12 @@ const securityHeaders = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     outputFileTracingRoot: path.join(__dirname),
-    serverExternalPackages: ["@sparticuz/chromium", "puppeteer-core"],
+    serverExternalPackages: [
+        "@sparticuz/chromium",
+        "puppeteer-core",
+        "better-auth",
+        "@better-auth/infra",
+    ],
     experimental: {
         optimizePackageImports: [
             "lucide-react",

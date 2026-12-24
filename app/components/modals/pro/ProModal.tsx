@@ -1,7 +1,10 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { CheckCircle2, KeyRound, Loader2, Sparkles, XCircle } from "lucide-react";
+import { CheckCircle2, KeyRound, Loader2, LogOut, XCircle } from "lucide-react";
+
+// Auth
+import { signIn, signOut, useSession } from "@/lib/auth-client";
 
 // ShadCn
 import {
@@ -13,6 +16,13 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 import { toast } from "@/components/ui/use-toast";
 
 // Store
@@ -33,6 +43,33 @@ const FEATURE_OPTIONS = [
     "Agency Multi-Brand",
 ] as const;
 
+function GoogleMark() {
+    return (
+        <svg
+            aria-hidden="true"
+            className="h-4 w-4 shrink-0"
+            viewBox="0 0 24 24"
+        >
+            <path
+                fill="#4285F4"
+                d="M23.49 12.27c0-.82-.07-1.6-.21-2.36H12v4.47h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.72Z"
+            />
+            <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"
+            />
+            <path
+                fill="#FBBC05"
+                d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.29v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.39l4-3.1Z"
+            />
+            <path
+                fill="#EA4335"
+                d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1c.95-2.84 3.6-4.95 6.72-4.95Z"
+            />
+        </svg>
+    );
+}
+
 type ProModalTab = "waitlist" | "activate";
 
 export type ProModalProps = {
@@ -50,6 +87,9 @@ export default function ProModal({
     defaultFeature = FEATURE_OPTIONS[0],
     defaultTab = "waitlist",
 }: ProModalProps) {
+    const { data: session } = useSession();
+    const [googleLoading, setGoogleLoading] = useState(false);
+
     const [tab, setTab] = useState<ProModalTab>(defaultTab);
     const [email, setEmail] = useState("");
     const [feature, setFeature] = useState(defaultFeature);
@@ -64,7 +104,43 @@ export default function ProModal({
     const [keyError, setKeyError] = useState<string | null>(null);
 
     useEffect(() => {
+        setEmail(session?.user?.email ?? "");
+    }, [session?.user?.email]);
+
+    const handleGoogleSignIn = async () => {
+        setGoogleLoading(true);
+        try {
+            const callback = new URL(window.location.href);
+            callback.searchParams.set(
+                "billmintPro",
+                defaultTab === "activate" ? "activate" : defaultPlan
+            );
+            const { error } = await signIn.social({
+                provider: "google",
+                callbackURL: callback.href,
+            });
+            if (error) throw error;
+        } catch {
+            toast({
+                variant: "destructive",
+                title: "Could not start Google sign-in",
+                description: "Please try again in a moment.",
+            });
+            setGoogleLoading(false);
+        }
+    };
+
+    const handleSignOut = async () => {
+        await signOut();
+        setEmail("");
+        toast({
+            title: "Signed out",
+        });
+    };
+
+    useEffect(() => {
         if (!open) return;
+        setGoogleLoading(false);
         setTab(defaultTab);
         setFeature(defaultFeature);
         setKeyError(null);
@@ -177,23 +253,64 @@ export default function ProModal({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-[460px] border-border bg-card text-foreground">
-                <DialogHeader>
-                    <div className="mb-1 inline-flex w-fit items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-accent-foreground">
-                        <Sparkles className="h-3.5 w-3.5" />
-                        BillMint Pro
+            <DialogContent className="sm:max-w-[420px] border-border bg-card text-foreground">
+                {!session?.user ? (
+                    <div className="py-2">
+                        <DialogHeader className="text-center sm:text-center">
+                            <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                                BillMint Pro
+                            </p>
+                            <DialogTitle className="text-xl font-semibold tracking-tight">
+                                Sign in to continue
+                            </DialogTitle>
+                        </DialogHeader>
+
+                        <link rel="preconnect" href="https://accounts.google.com" />
+                        <div className="mt-6">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={googleLoading}
+                                onClick={handleGoogleSignIn}
+                                className="h-11 w-full gap-2.5 border-border bg-background text-sm font-medium text-foreground hover:bg-muted"
+                            >
+                                {googleLoading ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                ) : (
+                                    <GoogleMark />
+                                )}
+                                {googleLoading ? "Opening Google…" : "Continue with Google"}
+                            </Button>
+                        </div>
                     </div>
-                    <DialogTitle className="text-xl font-semibold tracking-tight">
-                        {tab === "waitlist"
-                            ? "Join Early Access Waitlist"
-                            : "Activate Founding Lifetime Key"}
-                    </DialogTitle>
-                    <DialogDescription className="text-sm text-muted-foreground">
-                        {tab === "waitlist"
-                            ? "No spam calls. One email when Cloud Sync, Auto Reminders, and Monthly CA Packs launch."
-                            : "Enter your BM-PRO-XXXX-XXXX key to unlock Pro features immediately on this browser."}
-                    </DialogDescription>
-                </DialogHeader>
+                ) : (
+                    <>
+                        <DialogHeader>
+                            <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                                    BillMint Pro
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={handleSignOut}
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                                >
+                                    <LogOut className="h-3.5 w-3.5" />
+                                    Sign out
+                                </button>
+                            </div>
+                            <DialogTitle className="text-xl font-semibold tracking-tight">
+                                {tab === "waitlist"
+                                    ? "Join Early Access Waitlist"
+                                    : "Activate Founding Lifetime Key"}
+                            </DialogTitle>
+                            <DialogDescription className="text-sm text-muted-foreground">
+                                Signed in as{" "}
+                                <span className="font-medium text-foreground">
+                                    {session.user.email}
+                                </span>
+                            </DialogDescription>
+                        </DialogHeader>
 
                 {/* Tab switcher */}
                 <div className="grid grid-cols-2 rounded-xl bg-muted p-1 text-sm font-medium">
@@ -270,24 +387,35 @@ export default function ProModal({
                                         (optional)
                                     </span>
                                 </label>
-                                <select
-                                    id="billmint-waitlist-feature"
+                                <Select
                                     value={feature}
-                                    onChange={(e) => setFeature(e.target.value)}
-                                    className="h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm ring-offset-background transition-colors hover:border-slate-400 focus-visible:border-emerald-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 dark:hover:border-slate-600"
+                                    onValueChange={(value) =>
+                                        setFeature(
+                                            value as (typeof FEATURE_OPTIONS)[number]
+                                        )
+                                    }
                                 >
-                                    {FEATURE_OPTIONS.map((opt) => (
-                                        <option key={opt} value={opt}>
-                                            {opt}
-                                        </option>
-                                    ))}
-                                </select>
+                                    <SelectTrigger
+                                        id="billmint-waitlist-feature"
+                                        className="h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm ring-offset-background transition-colors hover:border-slate-400 focus:ring-2 focus:ring-emerald-500/40 dark:hover:border-slate-600"
+                                    >
+                                        <SelectValue placeholder="Select a feature" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {FEATURE_OPTIONS.map((opt) => (
+                                            <SelectItem key={opt} value={opt}>
+                                                {opt}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
                             </div>
 
                             <Button
                                 type="submit"
+                                variant="brand"
                                 disabled={submitting}
-                                className="w-full bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                                className="w-full"
                             >
                                 {submitting ? (
                                     <>
@@ -357,14 +485,17 @@ export default function ProModal({
 
                             <Button
                                 type="submit"
+                                variant="brand"
                                 disabled={activating || !licenseKey.trim()}
-                                className="w-full bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                                className="w-full"
                             >
                                 <KeyRound className="mr-2 h-4 w-4" />
                                 {activating ? "Activating…" : "Activate Key"}
                             </Button>
                         </form>
                     </div>
+                )}
+                    </>
                 )}
             </DialogContent>
         </Dialog>

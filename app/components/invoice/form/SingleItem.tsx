@@ -81,6 +81,11 @@ const SingleItem = ({
         control,
     });
 
+    const hsnSac = useWatch({
+        name: `${name}[${index}].hsnSac`,
+        control,
+    });
+
     // Currency & document type
     const currency = useWatch({
         name: `details.currency`,
@@ -131,6 +136,7 @@ const SingleItem = ({
 
     return (
         <div
+            ref={setNodeRef}
             style={style}
             {...attributes}
             className={cn(
@@ -139,29 +145,36 @@ const SingleItem = ({
             )}
         >
             <div className="flex flex-wrap items-center justify-between gap-2">
-                {itemName != "" ? (
+                {itemName ? (
                     <p className="font-medium">
                         #{index + 1} - {itemName}
                     </p>
                 ) : (
-                    <p className="font-medium">#{index + 1} - Empty name</p>
+                    <p className="font-medium text-muted-foreground">
+                        Item #{index + 1}
+                    </p>
                 )}
 
-                <div className="flex gap-3">
-                    {/* Drag and Drop Button */}
-                    <div
-                        className={`${gripDragClasses} flex justify-center items-center`}
-                        ref={setNodeRef}
+                <div className="flex items-center gap-1.5">
+                    {/* Drag and Drop Handle */}
+                    <button
+                        type="button"
+                        aria-label="Drag to reorder item"
+                        className={cn(
+                            gripDragClasses,
+                            "flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        )}
                         {...listeners}
                     >
-                        <GripVertical className="text-muted-foreground transition-colors hover:text-primary" />
-                    </div>
+                        <GripVertical className="h-4 w-4" />
+                    </button>
 
                     {/* Up Button */}
                     <BaseButton
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                        className="h-9 w-9 text-muted-foreground hover:text-foreground"
+                        aria-label="Move item up"
                         tooltipLabel="Move the item up"
                         onClick={() => moveFieldUp(index)}
                         disabled={index === 0}
@@ -173,7 +186,8 @@ const SingleItem = ({
                     <BaseButton
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                        className="h-9 w-9 text-muted-foreground hover:text-foreground"
+                        aria-label="Move item down"
                         tooltipLabel="Move the item down"
                         onClick={() => moveFieldDown(index)}
                         disabled={index === fields.length - 1}
@@ -242,26 +256,38 @@ const SingleItem = ({
                         />
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                        {SAC_QUICK_PICKS.map((pick) => (
-                            <button
-                                key={pick.code}
-                                type="button"
-                                onClick={() =>
-                                    setValue(
-                                        `${name}[${index}].hsnSac`,
-                                        pick.code,
-                                        {
-                                            shouldDirty: true,
-                                            shouldTouch: true,
-                                        }
-                                    )
-                                }
-                                className="rounded-md border border-border bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-emerald-500/40 hover:bg-emerald-50/70 hover:text-emerald-800 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-300"
-                            >
-                                <span className="tabular-nums">{pick.code}</span>{" "}
-                                {pick.label}
-                            </button>
-                        ))}
+                        {SAC_QUICK_PICKS.map((pick) => {
+                            const isActive =
+                                String(hsnSac ?? "").trim() === pick.code;
+                            return (
+                                <button
+                                    key={pick.code}
+                                    type="button"
+                                    aria-pressed={isActive}
+                                    onClick={() =>
+                                        setValue(
+                                            `${name}[${index}].hsnSac`,
+                                            pick.code,
+                                            {
+                                                shouldDirty: true,
+                                                shouldTouch: true,
+                                            }
+                                        )
+                                    }
+                                    className={cn(
+                                        "rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                                        isActive
+                                            ? "border-emerald-600/40 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                            : "border-border bg-muted/40 text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-50/70 hover:text-emerald-800 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-300"
+                                    )}
+                                >
+                                    <span className="tabular-nums">
+                                        {pick.code}
+                                    </span>{" "}
+                                    {pick.label}
+                                </button>
+                            );
+                        })}
                     </div>
                 </div>
             )}
@@ -270,9 +296,9 @@ const SingleItem = ({
                 label={_t("form.steps.lineItems.description")}
                 placeholder="Item description"
             />
-            <div>
-                {/* Not allowing deletion for first item when there is only 1 item */}
-                {fields.length > 1 && (
+            {/* Not allowing deletion for first item when there is only 1 item */}
+            {fields.length > 1 && (
+                <div>
                     <BaseButton
                         variant="ghost"
                         size="sm"
@@ -282,8 +308,8 @@ const SingleItem = ({
                         <Trash2 className="h-4 w-4" />
                         {_t("form.steps.lineItems.removeItem")}
                     </BaseButton>
-                )}
-            </div>
+                </div>
+            )}
         </div>
     );
 };

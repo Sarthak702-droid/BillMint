@@ -80,7 +80,11 @@ const Providers = ({ children }: ProvidersProps) => {
   const dir = dirForLocale(useLocale());
 
   const form = useForm<InvoiceType>({
-    resolver: zodResolver(InvoiceSchema),
+    // InvoiceSchema uses zod/v3 while @hookform/resolvers/zod types read root zod@4.
+    // Runtime behavior is identical (parseAsync + Array.isArray(error.errors)).
+    resolver: zodResolver(
+      InvoiceSchema as unknown as Parameters<typeof zodResolver>[0]
+    ),
     defaultValues: FORM_DEFAULT_VALUES,
     /*
      * Default is "onSubmit", which meant `errors` stayed empty until a failed

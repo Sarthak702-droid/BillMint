@@ -11,6 +11,13 @@ import {
     FormLabel,
     FormMessage,
 } from "@/components/ui/form";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 import { toast } from "@/components/ui/use-toast";
 
 // Components
@@ -41,7 +48,7 @@ import {
 } from "@/app/components/reusables/form-fields/fieldStyles";
 
 // Icons
-import { BookmarkCheck, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 
 const BillFromSection = () => {
     const { control, getValues, setValue } = useFormContext();
@@ -96,18 +103,7 @@ const BillFromSection = () => {
 
     return (
         <section className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <Subheading>{_t("form.steps.fromAndTo.billFrom")}:</Subheading>
-                <BaseButton
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                    onClick={handleSaveDefault}
-                >
-                    <BookmarkCheck className="h-3.5 w-3.5" />
-                    Save as My Default
-                </BaseButton>
-            </div>
+            <Subheading>{_t("form.steps.fromAndTo.billFrom")}:</Subheading>
 
             {/*
              * Your own details are the ones retyped on every invoice, not just
@@ -116,7 +112,7 @@ const BillFromSection = () => {
              * picker on one side only, Bill To's first field sat ~84px below
              * Bill From's.
              */}
-            <PartyPicker kind="sender" />
+            <PartyPicker kind="sender" onSaveDefault={handleSaveDefault} />
 
             <FormInput
                 name="sender.name"
@@ -169,31 +165,27 @@ const BillFromSection = () => {
                                         State:
                                     </FormLabel>
                                     <div className={fieldControl}>
-                                        <FormControl>
-                                            <select
-                                                {...field}
-                                                value={field.value ?? ""}
-                                                onChange={(e) =>
-                                                    field.onChange(
-                                                        e.target.value
-                                                    )
-                                                }
-                                                className="h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm ring-offset-background transition-colors hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 dark:hover:border-slate-600"
-                                            >
-                                                <option value="">
-                                                    Select state
-                                                </option>
+                                        <Select
+                                            value={field.value || undefined}
+                                            onValueChange={field.onChange}
+                                        >
+                                            <FormControl>
+                                                <SelectTrigger className="h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm ring-offset-background transition-colors hover:border-slate-400 focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 dark:hover:border-slate-600">
+                                                    <SelectValue placeholder="Select state" />
+                                                </SelectTrigger>
+                                            </FormControl>
+                                            <SelectContent className="max-h-72">
                                                 {INDIAN_STATES.map((state) => (
-                                                    <option
+                                                    <SelectItem
                                                         key={state.code}
                                                         value={state.code}
                                                     >
                                                         {state.code} -{" "}
                                                         {state.name}
-                                                    </option>
+                                                    </SelectItem>
                                                 ))}
-                                            </select>
-                                        </FormControl>
+                                            </SelectContent>
+                                        </Select>
                                         <FormMessage />
                                     </div>
                                 </div>

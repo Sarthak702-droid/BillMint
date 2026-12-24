@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import { z } from "zod/v3";
 
 import { verifyProLicenseKey } from "@/lib/server/proLicense";
 import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { setRequestLocale } from "next-intl/server";
 
 import PricingClient from "./PricingClient";
 import { languageAlternates, ROOTKEYWORDS } from "@/lib/seo";
@@ -39,6 +40,10 @@ export async function generateMetadata(props: {
     };
 }
 
-export default function PricingPage() {
+export default async function PricingPage(props: {
+    params: Promise<{ locale: string }>;
+}) {
+    const { locale } = await props.params;
+    setRequestLocale(locale);
     return <PricingClient />;
 }
