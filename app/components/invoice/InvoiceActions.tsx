@@ -38,9 +38,14 @@ import { useIsDesktop } from "@/hooks/useMediaQuery";
 import { InvoiceType } from "@/types";
 
 // Icons
+import { Link } from "@/i18n/navigation";
+import { Button } from "@/components/ui/button";
+
 import {
+    BookmarkIcon,
     FolderUp,
     Import,
+    ListChecks,
     Maximize2,
     MessageCircle,
     Minimize2,
@@ -51,7 +56,7 @@ import {
 } from "lucide-react";
 
 const InvoiceActions = () => {
-    const { invoicePdfLoading, newInvoice } = useInvoiceContext();
+    const { invoicePdfLoading, newInvoice, saveInvoice } = useInvoiceContext();
     const { getValues } = useFormContext<InvoiceType>();
 
     const { _t } = useTranslationContext();
@@ -95,6 +100,45 @@ const InvoiceActions = () => {
      */
     const secondaryActions = (
         <div className="flex flex-col gap-1">
+            <BaseButton
+                variant="ghost"
+                className="w-full justify-start"
+                disabled={invoicePdfLoading}
+                onClick={() =>
+                    void saveInvoice().then((res) => {
+                        if (!res.ok) {
+                            toast({
+                                variant: "destructive",
+                                title: "Could not save invoice",
+                                description:
+                                    res.error ??
+                                    "Please check browser storage permissions.",
+                            });
+                        }
+                    })
+                }
+            >
+                <BookmarkIcon className="h-4 w-4" />
+                Save Invoice
+            </BaseButton>
+
+            <Button
+                asChild
+                variant="ghost"
+                className={`w-full justify-start gap-2 ${
+                    invoicePdfLoading ? "pointer-events-none opacity-50" : ""
+                }`}
+            >
+                <Link
+                    href="/invoices"
+                    aria-disabled={invoicePdfLoading || undefined}
+                    tabIndex={invoicePdfLoading ? -1 : undefined}
+                >
+                    <ListChecks className="h-4 w-4" />
+                    Invoice Tracker
+                </Link>
+            </Button>
+
             <InvoiceLoaderModal>
                 <BaseButton
                     variant="ghost"

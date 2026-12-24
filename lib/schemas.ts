@@ -230,6 +230,10 @@ const InvoiceDetailsSchema = z.object({
   paymentTerms: fieldValidators.stringMin1,
   signature: SignatureSchema.optional(),
   updatedAt: fieldValidators.stringOptional,
+  paymentStatus: z.enum(["unpaid", "paid", "partial", "draft"]).optional(),
+  paidAmount: fieldValidators.nonNegativeNumber.optional(),
+  paidAt: fieldValidators.stringOptional,
+  savedAtMs: z.number().optional(),
   pdfTemplate: z.number(),
 });
 

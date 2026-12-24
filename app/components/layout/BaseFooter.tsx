@@ -12,6 +12,12 @@ const BaseFooter = () => {
 
                 <nav className="flex items-center gap-5" aria-label="Footer navigation">
                     <Link
+                        href="/invoices"
+                        className="font-medium text-foreground underline-offset-4 transition-colors hover:text-emerald-700 hover:underline dark:hover:text-emerald-400"
+                    >
+                        Invoices
+                    </Link>
+                    <Link
                         href="/guide"
                         className="font-medium text-foreground underline-offset-4 transition-colors hover:text-emerald-700 hover:underline dark:hover:text-emerald-400"
                     >

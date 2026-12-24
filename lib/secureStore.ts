@@ -183,15 +183,36 @@ function enqueue<T>(storageKey: string, task: () => Promise<T>): Promise<T> {
     return next;
 }
 
+export type SecureReadResult<T> =
+    | { status: "ok"; value: T }
+    | { status: "missing" }
+    | { status: "error" };
+
 /** Reads a value left in localStorage by a build from before this module. */
-function readLegacy<T>(storageKey: string): T | null {
+function readLegacyResult<T>(storageKey: string): SecureReadResult<T> {
     try {
         const raw = window.localStorage.getItem(storageKey);
-        if (!raw) return null;
-        return JSON.parse(raw) as T;
+        if (!raw) return { status: "missing" };
+        return { status: "ok", value: JSON.parse(raw) as T };
     } catch {
-        return null;
+        return { status: "error" };
     }
+}
+
+/**
+ * Reads and decrypts a value, distinguishing between a missing key and a
+ * storage/decryption/parse failure so callers do not treat read errors as empty
+ * collections.
+ */
+export function readSecureResult<T>(
+    storageKey: string
+): Promise<SecureReadResult<T>> {
+    if (typeof window === "undefined") {
+        return Promise.resolve({ status: "missing" });
+    }
+    return enqueue(storageKey, () =>
+        withCrossTabLock(storageKey, () => readNowResult<T>(storageKey))
+    );
 }
 
 /**
@@ -202,17 +223,22 @@ function readLegacy<T>(storageKey: string): T | null {
  * deleted. Leaving the old copy in place would encrypt nothing in practice,
  * since the readable version would still be sitting on disk beside it.
  */
-export function readSecure<T>(storageKey: string): Promise<T | null> {
-    if (typeof window === "undefined") return Promise.resolve(null);
-    return enqueue(storageKey, () => readNow<T>(storageKey));
+export async function readSecure<T>(storageKey: string): Promise<T | null> {
+    const res = await readSecureResult<T>(storageKey);
+    return res.status === "ok" ? res.value : null;
 }
 
-async function readNow<T>(storageKey: string): Promise<T | null> {
+async function readNowResult<T>(
+    storageKey: string
+): Promise<SecureReadResult<T>> {
     const vault = await getVault();
 
     if (!vault) {
-        // Cannot decrypt anything; the legacy copy is all there is.
-        return readLegacy<T>(storageKey);
+        // Vault initialization failed; only return ok if a readable legacy
+        // plaintext copy exists. Otherwise surface an error so callers do not
+        // mistake a storage failure for an empty key.
+        const legacyRes = readLegacyResult<T>(storageKey);
+        return legacyRes.status === "ok" ? legacyRes : { status: "error" };
     }
 
     try {
@@ -223,16 +249,16 @@ async function readNow<T>(storageKey: string): Promise<T | null> {
         );
 
         if (!stored) {
-            const legacy = readLegacy<T>(storageKey);
-            if (legacy !== null) {
+            const legacyRes = readLegacyResult<T>(storageKey);
+            if (legacyRes.status === "ok") {
                 /*
                  * Upgrade in place, inside this same queued task, so the
                  * migration cannot be overtaken by a write issued immediately
                  * after the read that triggered it.
                  */
-                await writeNow(storageKey, legacy);
+                await writeNow(storageKey, legacyRes.value);
             }
-            return legacy;
+            return legacyRes;
         }
 
         const bytes = new Uint8Array(stored);
@@ -242,7 +268,10 @@ async function readNow<T>(storageKey: string): Promise<T | null> {
             bytes.subarray(IV_BYTES)
         );
 
-        return JSON.parse(new TextDecoder().decode(plaintext)) as T;
+        return {
+            status: "ok",
+            value: JSON.parse(new TextDecoder().decode(plaintext)) as T,
+        };
     } catch {
         /*
          * Wrong key or tampered ciphertext — AES-GCM authenticates, so a
@@ -250,7 +279,7 @@ async function readNow<T>(storageKey: string): Promise<T | null> {
          * realistic cause is the key record having been cleared while the
          * values survived, which no amount of retrying fixes.
          */
-        return null;
+        return { status: "error" };
     }
 }
 
@@ -266,7 +295,9 @@ export function writeSecure(
     value: unknown
 ): Promise<boolean> {
     if (typeof window === "undefined") return Promise.resolve(false);
-    return enqueue(storageKey, () => writeNow(storageKey, value));
+    return enqueue(storageKey, () =>
+        withCrossTabLock(storageKey, () => writeNow(storageKey, value))
+    );
 }
 
 async function writeNow(storageKey: string, value: unknown): Promise<boolean> {
@@ -305,7 +336,9 @@ async function writeNow(storageKey: string, value: unknown): Promise<boolean> {
 /** Deletes a value, including any plaintext copy from an older build. */
 export function removeSecure(storageKey: string): Promise<void> {
     if (typeof window === "undefined") return Promise.resolve();
-    return enqueue(storageKey, () => removeNow(storageKey));
+    return enqueue(storageKey, () =>
+        withCrossTabLock(storageKey, () => removeNow(storageKey))
+    );
 }
 
 async function removeNow(storageKey: string): Promise<void> {
@@ -322,6 +355,73 @@ async function removeNow(storageKey: string): Promise<void> {
     } catch {
         // Same.
     }
+}
+
+export type SecureUpdateOutcome<T> =
+    | { ok: true; value: T }
+    | { ok: false; error: string };
+
+async function withCrossTabLock<R>(
+    storageKey: string,
+    fn: () => Promise<R>
+): Promise<R> {
+    if (
+        typeof navigator !== "undefined" &&
+        navigator.locks &&
+        typeof navigator.locks.request === "function"
+    ) {
+        return navigator.locks.request(`billmint:secure:${storageKey}`, fn);
+    }
+    return fn();
+}
+
+/**
+ * Atomically reads, transforms, and writes a value under both the per-key
+ * in-process queue and a cross-tab Web Lock (when supported), refusing to
+ * overwrite when the underlying encrypted read fails.
+ */
+export function updateSecure<T>(
+    storageKey: string,
+    updater: (
+        current: T | null,
+        exists: boolean
+    ) => SecureUpdateOutcome<T>
+): Promise<SecureUpdateOutcome<T>> {
+    if (typeof window === "undefined") {
+        return Promise.resolve({
+            ok: false,
+            error: "Browser storage is unavailable.",
+        });
+    }
+
+    return enqueue(storageKey, () =>
+        withCrossTabLock(storageKey, async () => {
+            const readRes = await readNowResult<T>(storageKey);
+            if (readRes.status === "error") {
+                return {
+                    ok: false,
+                    error: "Could not read encrypted data from browser storage.",
+                };
+            }
+
+            const exists = readRes.status === "ok";
+            const current = readRes.status === "ok" ? readRes.value : null;
+            const outcome = updater(current, exists);
+            if (!outcome.ok) {
+                return outcome;
+            }
+
+            const persisted = await writeNow(storageKey, outcome.value);
+            if (!persisted) {
+                return {
+                    ok: false,
+                    error: "Could not persist changes to browser storage.",
+                };
+            }
+
+            return { ok: true, value: outcome.value };
+        })
+    );
 }
 
 /** Test seam: forget the cached handles so the next call re-opens them. */

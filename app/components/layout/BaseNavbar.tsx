@@ -61,6 +61,16 @@ const BaseNavbar = () => {
 
                     <div className="hidden items-center gap-3 sm:flex">
                         <Link
+                            href="/invoices"
+                            className={`inline-flex min-h-9 items-center px-2 py-1.5 text-sm font-medium transition-colors hover:text-foreground ${
+                                pathname?.startsWith("/invoices")
+                                    ? "text-foreground"
+                                    : "text-muted-foreground"
+                            }`}
+                        >
+                            Invoices
+                        </Link>
+                        <Link
                             href="/tools"
                             className={`inline-flex min-h-9 items-center px-2 py-1.5 text-sm font-medium transition-colors hover:text-foreground ${
                                 pathname?.startsWith("/tools")
@@ -84,6 +94,17 @@ const BaseNavbar = () => {
                 </div>
 
                 <div className="flex items-center gap-2 sm:gap-3">
+                    <Link
+                        href="/invoices"
+                        className={`inline-flex min-h-9 items-center rounded-md px-2 py-1 text-xs font-medium transition-colors hover:text-foreground sm:hidden ${
+                            pathname?.startsWith("/invoices")
+                                ? "bg-muted text-foreground"
+                                : "text-muted-foreground"
+                        }`}
+                    >
+                        Invoices
+                    </Link>
+
                     {/* Quiet read-only status indicator (form owns the single toggle) */}
                     {isBuilderRoute && formContext && (
                         <span

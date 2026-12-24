@@ -41,9 +41,13 @@ import {
 } from "@/lib/variables";
 
 // Storage
-import { readSecure, removeSecure, writeSecure } from "@/lib/secureStore";
+import { readSecure, removeSecure, updateSecure, writeSecure } from "@/lib/secureStore";
 import { readBusinessProfile } from "@/lib/businessProfile";
 import { isProActive, readProState } from "@/lib/proStore";
+import {
+  parseInvoiceDate,
+  type PaymentStatus,
+} from "@/lib/invoiceTracker";
 
 // Types
 import { ExportTypes, InvoiceType } from "@/types";
@@ -68,6 +72,7 @@ const defaultInvoiceContext = {
   invoicePdf: new Blob(),
   invoicePdfLoading: false,
   savedInvoices: [] as InvoiceType[],
+  savedInvoicesLoaded: false,
   pdfUrl: null as string | null,
   draftSavedAt: null as number | null,
   draftPending: false,
@@ -80,8 +85,20 @@ const defaultInvoiceContext = {
   printPdf: () => {},
   printInvoiceSheet: () => {},
   previewPdfInTab: () => {},
-  saveInvoice: () => {},
-  deleteInvoice: (_index: number) => {},
+  saveInvoice: async (): Promise<{ ok: boolean; error?: string }> => ({
+    ok: false,
+  }),
+  deleteInvoice: async (
+    _invoiceNumberOrIndex: string | number
+  ): Promise<{ ok: boolean; error?: string }> => ({ ok: false }),
+  updateInvoiceStatus: async (
+    _invoiceNumber: string,
+    _status: PaymentStatus,
+    _paidAmount?: number
+  ): Promise<{ ok: boolean; status?: PaymentStatus; error?: string }> => ({
+    ok: false,
+  }),
+  loadInvoiceIntoForm: (_invoice: InvoiceType) => {},
   sendPdfToMail: (_email: string): Promise<void> => Promise.resolve(),
   exportInvoiceAs: (_exportAs: ExportTypes) => {},
   importInvoice: (_file: File) => {},
@@ -115,19 +132,25 @@ export const InvoiceContextProvider = ({
     importInvoiceError,
   } = useToasts();
 
-  const { getValues, reset, watch } = useFormContext<InvoiceType>();
+  const { getValues, reset, setValue, watch } = useFormContext<InvoiceType>();
 
   const [invoicePdf, setInvoicePdf] = useState<Blob>(new Blob());
   const [invoicePdfLoading, setInvoicePdfLoading] = useState<boolean>(false);
 
   const generateAbortRef = useRef<AbortController | null>(null);
+  const pdfEpochRef = useRef<number>(0);
+
 
   const [savedInvoices, setSavedInvoices] = useState<InvoiceType[]>([]);
+  const [savedInvoicesLoaded, setSavedInvoicesLoaded] = useState(false);
 
   useEffect(() => {
     let active = true;
     readSecure<InvoiceType[]>(SAVED_INVOICES_KEY).then((saved) => {
-      if (active) setSavedInvoices(Array.isArray(saved) ? saved : []);
+      if (active) {
+        setSavedInvoices(Array.isArray(saved) ? saved : []);
+        setSavedInvoicesLoaded(true);
+      }
     });
     return () => {
       active = false;
@@ -223,6 +246,10 @@ export const InvoiceContextProvider = ({
   };
 
   const newInvoice = () => {
+    pdfEpochRef.current += 1;
+    generateAbortRef.current?.abort();
+    generateAbortRef.current = null;
+    setInvoicePdfLoading(false);
     const nextNumber = nextInvoiceNumber(savedInvoices);
     const baseInvoice = {
       ...FORM_DEFAULT_VALUES,
@@ -263,6 +290,7 @@ export const InvoiceContextProvider = ({
 
   const generatePdf = useCallback(
     async (data: InvoiceType) => {
+      const epoch = ++pdfEpochRef.current;
       generateAbortRef.current?.abort();
       const controller = new AbortController();
       generateAbortRef.current = controller;
@@ -303,13 +331,17 @@ export const InvoiceContextProvider = ({
         }
 
         const result = await response.blob();
+        if (pdfEpochRef.current !== epoch) return;
         setInvoicePdf(result);
 
         if (result.size > 0) {
           pdfGenerationSuccess();
         }
       } catch (err) {
-        if ((err as Error)?.name === "AbortError" && !timedOut) {
+        if (
+          pdfEpochRef.current !== epoch ||
+          ((err as Error)?.name === "AbortError" && !timedOut)
+        ) {
           return;
         }
         console.error(err);
@@ -363,53 +395,374 @@ export const InvoiceContextProvider = ({
     }
   };
 
-  const saveInvoice = async () => {
-    if (invoicePdf) {
-      if (getValues) {
-        const stored = await readSecure<InvoiceType[]>(SAVED_INVOICES_KEY);
-        const savedInvoices: InvoiceType[] = Array.isArray(stored)
-          ? stored
-          : [];
+  const saveInvoice = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+  }> => {
+    if (!getValues) return { ok: false, error: "Form is not ready." };
 
-        const updatedDate = new Date().toLocaleDateString(
-          "en-US",
-          SHORT_DATE_OPTIONS
-        );
+    // Capture and clone form values immediately when saveInvoice is called so
+    // an active form change while queued cannot redirect the save.
+    const rawValues = getValues();
+    const captured: InvoiceType = JSON.parse(JSON.stringify(rawValues));
+    if (!captured.details?.invoiceNumber?.trim()) {
+      return {
+        ok: false,
+        error: "Add an invoice number before saving.",
+      };
+    }
 
-        const formValues = getValues();
-        formValues.details.updatedAt = updatedDate;
+    const updatedDate = new Date().toLocaleDateString(
+      "en-US",
+      SHORT_DATE_OPTIONS
+    );
+    captured.details.updatedAt = updatedDate;
+    captured.details.savedAtMs = Date.now();
 
-        const existingInvoiceIndex = savedInvoices.findIndex(
-          (invoice: InvoiceType) => {
-            return (
-              invoice.details.invoiceNumber === formValues.details.invoiceNumber
-            );
-          }
+    let wasExisting = false;
+    let reconciledStatus: PaymentStatus = "unpaid";
+    let reconciledPaidAmount = 0;
+    let reconciledPaidAt = "";
+
+    const outcome = await updateSecure<InvoiceType[]>(
+      SAVED_INVOICES_KEY,
+      (current, exists) => {
+        if (exists && !Array.isArray(current)) {
+          return {
+            ok: false,
+            error: "Saved invoices storage format is invalid.",
+          };
+        }
+        const nextInvoices = Array.isArray(current) ? [...current] : [];
+        const formValues: InvoiceType = JSON.parse(JSON.stringify(captured));
+
+        const existingInvoiceIndex = nextInvoices.findIndex(
+          (invoice: InvoiceType) =>
+            invoice.details.invoiceNumber === formValues.details.invoiceNumber
         );
 
         if (existingInvoiceIndex !== -1) {
-          savedInvoices[existingInvoiceIndex] = formValues;
-          modifiedInvoiceSuccess();
+          wasExisting = true;
+          const prev = nextInvoices[existingInvoiceIndex];
+          const prevStatus =
+            prev.details.paymentStatus ??
+            formValues.details.paymentStatus ??
+            "unpaid";
+          const newTotal = Number(formValues.details.totalAmount ?? 0) || 0;
+          const prevTotal = Number(prev.details.totalAmount ?? 0) || 0;
+          const rawPrevPaid =
+            Number(
+              prev.details.paidAmount ?? formValues.details.paidAmount ?? 0
+            ) || 0;
+
+          const prevCurrency = (prev.details.currency || "INR")
+            .trim()
+            .toUpperCase();
+          const nextCurrency = (formValues.details.currency || "INR")
+            .trim()
+            .toUpperCase();
+          const settledPrevPaid =
+            prevStatus === "paid"
+              ? rawPrevPaid > 0
+                ? rawPrevPaid
+                : prevTotal
+              : prevStatus === "partial"
+                ? rawPrevPaid
+                : 0;
+
+          if (
+            prevCurrency !== nextCurrency &&
+            (prevStatus === "paid" ||
+              prevStatus === "partial" ||
+              settledPrevPaid > 0)
+          ) {
+            return {
+              ok: false,
+              error: `Cannot change currency from ${prevCurrency} to ${nextCurrency} while recorded payments exist. Mark the invoice Unpaid first or save under a new invoice number.`,
+            };
+          }
+
+          if (prevStatus === "paid") {
+            const settledPaid = rawPrevPaid > 0 ? rawPrevPaid : prevTotal;
+            if (newTotal > settledPaid) {
+              if (settledPaid > 0) {
+                formValues.details.paymentStatus = "partial";
+                formValues.details.paidAmount = settledPaid;
+                formValues.details.paidAt = prev.details.paidAt ?? "";
+              } else {
+                formValues.details.paymentStatus = "unpaid";
+                formValues.details.paidAmount = 0;
+                formValues.details.paidAt = "";
+              }
+            } else {
+              formValues.details.paymentStatus = "paid";
+              formValues.details.paidAmount = newTotal;
+              formValues.details.paidAt = prev.details.paidAt ?? "";
+            }
+          } else if (prevStatus === "partial") {
+            const clampedPaid = Math.max(0, Math.min(rawPrevPaid, newTotal));
+            if (clampedPaid >= newTotal && newTotal > 0) {
+              formValues.details.paymentStatus = "paid";
+              formValues.details.paidAmount = newTotal;
+            } else if (clampedPaid <= 0) {
+              formValues.details.paymentStatus = "unpaid";
+              formValues.details.paidAmount = 0;
+            } else {
+              formValues.details.paymentStatus = "partial";
+              formValues.details.paidAmount = clampedPaid;
+            }
+            formValues.details.paidAt =
+              clampedPaid > 0 ? (prev.details.paidAt ?? "") : "";
+          } else {
+            formValues.details.paymentStatus = prevStatus;
+            formValues.details.paidAmount = 0;
+            formValues.details.paidAt = "";
+          }
+          nextInvoices[existingInvoiceIndex] = formValues;
         } else {
-          savedInvoices.push(formValues);
-          saveInvoiceSuccess();
+          wasExisting = false;
+          formValues.details.paymentStatus =
+            formValues.details.paymentStatus ?? "unpaid";
+          formValues.details.paidAmount = formValues.details.paidAmount ?? 0;
+          formValues.details.paidAt = formValues.details.paidAt ?? "";
+          nextInvoices.push(formValues);
         }
 
-        await writeSecure(SAVED_INVOICES_KEY, savedInvoices);
-        setSavedInvoices(savedInvoices);
+        reconciledStatus = formValues.details.paymentStatus ?? "unpaid";
+        reconciledPaidAmount = formValues.details.paidAmount ?? 0;
+        reconciledPaidAt = formValues.details.paidAt ?? "";
+
+        return { ok: true, value: nextInvoices };
       }
-    }
-  };
+    );
 
-  const deleteInvoice = (index: number) => {
-    if (index >= 0 && index < savedInvoices.length) {
-      const updatedInvoices = [...savedInvoices];
-      updatedInvoices.splice(index, 1);
-      setSavedInvoices(updatedInvoices);
-
-      void writeSecure(SAVED_INVOICES_KEY, updatedInvoices);
+    if (!outcome.ok) {
+      return { ok: false, error: outcome.error };
     }
-  };
+
+    setSavedInvoices(outcome.value);
+
+    // Sync reconciled payment fields back into the still-matching form
+    // without clobbering unrelated edits made while persistence was pending.
+    if (
+      getValues()?.details?.invoiceNumber === captured.details.invoiceNumber
+    ) {
+      setValue("details.paymentStatus", reconciledStatus, {
+        shouldDirty: false,
+      });
+      setValue("details.paidAmount", reconciledPaidAmount, {
+        shouldDirty: false,
+      });
+      setValue("details.paidAt", reconciledPaidAt, { shouldDirty: false });
+    }
+
+    if (wasExisting) {
+      modifiedInvoiceSuccess();
+    } else {
+      saveInvoiceSuccess();
+    }
+    return { ok: true };
+  }, [getValues, setValue, modifiedInvoiceSuccess, saveInvoiceSuccess]);
+
+  const deleteInvoice = useCallback(
+    async (
+      invoiceNumberOrIndex: string | number
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const outcome = await updateSecure<InvoiceType[]>(
+        SAVED_INVOICES_KEY,
+        (current, exists) => {
+          if (exists && !Array.isArray(current)) {
+            return {
+              ok: false,
+              error: "Saved invoices storage format is invalid.",
+            };
+          }
+          const baseList = Array.isArray(current) ? [...current] : [];
+          const targetIndex =
+            typeof invoiceNumberOrIndex === "string"
+              ? baseList.findIndex(
+                  (inv) => inv.details.invoiceNumber === invoiceNumberOrIndex
+                )
+              : invoiceNumberOrIndex;
+
+          if (targetIndex < 0 || targetIndex >= baseList.length) {
+            return {
+              ok: false,
+              error: "Invoice no longer exists in storage.",
+            };
+          }
+
+          baseList.splice(targetIndex, 1);
+          return { ok: true, value: baseList };
+        }
+      );
+
+      if (!outcome.ok) {
+        return { ok: false, error: outcome.error };
+      }
+
+      setSavedInvoices(outcome.value);
+      return { ok: true };
+    },
+    []
+  );
+
+  const updateInvoiceStatus = useCallback(
+    async (
+      invoiceNumber: string,
+      status: PaymentStatus,
+      paidAmount?: number
+    ): Promise<{ ok: boolean; status?: PaymentStatus; error?: string }> => {
+      let updatedTarget: InvoiceType | null = null;
+
+      const outcome = await updateSecure<InvoiceType[]>(
+        SAVED_INVOICES_KEY,
+        (current, exists) => {
+          if (exists && !Array.isArray(current)) {
+            return {
+              ok: false,
+              error: "Saved invoices storage format is invalid.",
+            };
+          }
+          const baseList = Array.isArray(current) ? [...current] : [];
+          const targetIndex = baseList.findIndex(
+            (inv) => inv.details.invoiceNumber === invoiceNumber
+          );
+          if (targetIndex === -1) {
+            return {
+              ok: false,
+              error: "Invoice no longer exists in storage.",
+            };
+          }
+
+          const target = JSON.parse(
+            JSON.stringify(baseList[targetIndex])
+          ) as InvoiceType;
+          const total = Number(target.details.totalAmount ?? 0) || 0;
+
+          let nextStatus: PaymentStatus = status;
+          let nextPaidAmount = 0;
+          let nextPaidAt = "";
+          if (status === "paid") {
+            if (paidAmount !== undefined) {
+              const supplied = Number(paidAmount);
+              if (!Number.isFinite(supplied) || supplied < 0) {
+                return {
+                  ok: false,
+                  error: "Payment amount must be a valid non-negative number.",
+                };
+              }
+              if (total > 0 && supplied < total) {
+                nextStatus = supplied > 0 ? "partial" : "unpaid";
+                nextPaidAmount = supplied;
+                nextPaidAt = supplied > 0 ? new Date().toISOString() : "";
+              } else {
+                nextStatus = "paid";
+                nextPaidAmount = total;
+                nextPaidAt = new Date().toISOString();
+              }
+            } else {
+              nextStatus = "paid";
+              nextPaidAmount = total;
+              nextPaidAt = new Date().toISOString();
+            }
+          } else if (status === "partial") {
+            const supplied = Number(
+              paidAmount ?? target.details.paidAmount ?? 0
+            );
+            const clamped = Number.isFinite(supplied)
+              ? Math.max(0, Math.min(supplied, total))
+              : 0;
+            if (clamped <= 0) {
+              nextStatus = "unpaid";
+              nextPaidAmount = 0;
+              nextPaidAt = "";
+            } else if (total > 0 && clamped >= total) {
+              nextStatus = "paid";
+              nextPaidAmount = total;
+              nextPaidAt = new Date().toISOString();
+            } else {
+              nextStatus = "partial";
+              nextPaidAmount = clamped;
+              nextPaidAt = new Date().toISOString();
+            }
+          }
+
+          target.details.paymentStatus = nextStatus;
+          target.details.paidAmount = nextPaidAmount;
+          target.details.paidAt = nextPaidAt;
+          target.details.updatedAt = new Date().toLocaleDateString(
+            "en-US",
+            SHORT_DATE_OPTIONS
+          );
+          target.details.savedAtMs = Date.now();
+
+          baseList[targetIndex] = target;
+          updatedTarget = target;
+          return { ok: true, value: baseList };
+        }
+      );
+
+      if (!outcome.ok) {
+        return { ok: false, error: outcome.error };
+      }
+
+      setSavedInvoices(outcome.value);
+
+      if (
+        updatedTarget &&
+        getValues()?.details?.invoiceNumber ===
+          (updatedTarget as InvoiceType).details.invoiceNumber
+      ) {
+        const synced = updatedTarget as InvoiceType;
+        setValue(
+          "details.paymentStatus",
+          synced.details.paymentStatus ?? "unpaid",
+          { shouldDirty: false }
+        );
+        setValue("details.paidAmount", synced.details.paidAmount ?? 0, {
+          shouldDirty: false,
+        });
+        setValue("details.paidAt", synced.details.paidAt ?? "", {
+          shouldDirty: false,
+        });
+      }
+
+      const actualStatus =
+        (updatedTarget as InvoiceType | null)?.details.paymentStatus ?? status;
+      return { ok: true, status: actualStatus };
+    },
+    [getValues, setValue]
+  );
+
+  const loadInvoiceIntoForm = useCallback(
+    (selectedInvoice: InvoiceType) => {
+      if (!selectedInvoice) return;
+      pdfEpochRef.current += 1;
+      generateAbortRef.current?.abort();
+      generateAbortRef.current = null;
+      setInvoicePdfLoading(false);
+      const cloned = JSON.parse(JSON.stringify(selectedInvoice)) as InvoiceType;
+      const revivedInvoiceDate =
+        parseInvoiceDate(cloned.details?.invoiceDate) ?? new Date();
+      const revivedDueDate =
+        parseInvoiceDate(cloned.details?.dueDate) ?? new Date();
+
+      (cloned.details as unknown as { invoiceDate: Date }).invoiceDate =
+        revivedInvoiceDate;
+      (cloned.details as unknown as { dueDate: Date }).dueDate = revivedDueDate;
+
+      cloned.details.invoiceLogo = cloned.details.invoiceLogo ?? "";
+      cloned.details.signature = cloned.details.signature ?? { data: "" };
+      cloned.details.paymentStatus = cloned.details.paymentStatus ?? "unpaid";
+      cloned.details.paidAmount = cloned.details.paidAmount ?? 0;
+      cloned.details.paidAt = cloned.details.paidAt ?? "";
+
+      setInvoicePdf(new Blob());
+      reset(cloned);
+    },
+    [reset]
+  );
 
   const sendPdfToMail = (email: string) => {
     const invoiceNumber = getValues().details.invoiceNumber;
@@ -485,6 +838,7 @@ export const InvoiceContextProvider = ({
         invoicePdf,
         invoicePdfLoading,
         savedInvoices,
+        savedInvoicesLoaded,
         pdfUrl,
         draftSavedAt,
         draftPending,
@@ -499,6 +853,8 @@ export const InvoiceContextProvider = ({
         previewPdfInTab,
         saveInvoice,
         deleteInvoice,
+        updateInvoiceStatus,
+        loadInvoiceIntoForm,
         sendPdfToMail,
         exportInvoiceAs,
         importInvoice,
