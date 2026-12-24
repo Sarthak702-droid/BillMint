@@ -6,6 +6,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { InvoiceType } from "@/types";
 import dynamic from "next/dynamic";
 
+// Default template loaded statically to eliminate the initial skeleton flash
+// and extra chunk round-trip after hydration.
+import ClassicTemplate from "./layouts/Classic";
+
 // Labels
 import { InvoiceTemplateExtras } from "./invoiceLabels";
 
@@ -30,6 +34,10 @@ const DynamicInvoiceTemplate = (props: DynamicInvoiceTemplateProps) => {
     const templateId = props.details.pdfTemplate ?? DEFAULT_TEMPLATE_ID;
 
     const DynamicInvoice = useMemo(() => {
+        if (templateId === DEFAULT_TEMPLATE_ID) {
+            return ClassicTemplate;
+        }
+
         const entry =
             getTemplateEntry(templateId) ??
             getTemplateEntry(DEFAULT_TEMPLATE_ID)!;

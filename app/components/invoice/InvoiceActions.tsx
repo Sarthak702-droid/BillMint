@@ -95,24 +95,6 @@ const InvoiceActions = () => {
      */
     const secondaryActions = (
         <div className="flex flex-col gap-1">
-            <BaseButton
-                variant="ghost"
-                className="w-full justify-start"
-                onClick={handleShareWhatsApp}
-            >
-                <MessageCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                Share on WhatsApp
-            </BaseButton>
-
-            <BaseButton
-                variant="ghost"
-                className="w-full justify-start"
-                onClick={handlePrintSavePdf}
-            >
-                <Printer className="h-4 w-4" />
-                Print / Save PDF
-            </BaseButton>
-
             <InvoiceLoaderModal>
                 <BaseButton
                     variant="ghost"
