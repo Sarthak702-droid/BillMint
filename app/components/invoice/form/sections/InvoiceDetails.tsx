@@ -53,6 +53,29 @@ const DUE_DATE_CHIPS = [
     { label: "Net 30", days: 30 },
 ] as const;
 
+const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function parseLocalDate(value: unknown): Date | null {
+    if (!value) return null;
+    if (value instanceof Date) {
+        return Number.isNaN(value.getTime()) ? null : value;
+    }
+    if (typeof value === "string") {
+        const match = DATE_ONLY_PATTERN.exec(value.trim());
+        if (match) {
+            const [, year, month, day] = match;
+            const localDate = new Date(
+                Number(year),
+                Number(month) - 1,
+                Number(day)
+            );
+            return Number.isNaN(localDate.getTime()) ? null : localDate;
+        }
+    }
+    const parsed = new Date(value as string | number);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 const InvoiceDetails = () => {
     const { _t } = useTranslationContext();
     const { control, getValues, setValue } = useFormContext();
@@ -72,12 +95,9 @@ const InvoiceDetails = () => {
     const isBillOfSupply = documentType === "bill_of_supply";
 
     const activeDueOffsetDays = (() => {
-        if (!invoiceDate || !dueDate) return null;
-        const start = new Date(invoiceDate);
-        const end = new Date(dueDate);
-        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-            return null;
-        }
+        const start = parseLocalDate(invoiceDate);
+        const end = parseLocalDate(dueDate);
+        if (!start || !end) return null;
         const startMidnight = new Date(
             start.getFullYear(),
             start.getMonth(),
@@ -92,12 +112,13 @@ const InvoiceDetails = () => {
     })();
 
     const applyDueOffset = (days: number) => {
-        const rawInvoiceDate = getValues("details.invoiceDate");
-        const parsed = rawInvoiceDate ? new Date(rawInvoiceDate) : null;
-        const base =
-            parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date();
-        const nextDue = new Date(base);
-        nextDue.setDate(base.getDate() + days);
+        const parsed = parseLocalDate(getValues("details.invoiceDate"));
+        const base = parsed ?? new Date();
+        const nextDue = new Date(
+            base.getFullYear(),
+            base.getMonth(),
+            base.getDate() + days
+        );
         setValue("details.dueDate", nextDue, {
             shouldDirty: true,
             shouldTouch: true,

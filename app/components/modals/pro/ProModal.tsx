@@ -104,9 +104,7 @@ export default function ProModal({
     const [keyError, setKeyError] = useState<string | null>(null);
 
     useEffect(() => {
-        if (session?.user?.email) {
-            setEmail(session.user.email);
-        }
+        setEmail(session?.user?.email ?? "");
     }, [session?.user?.email]);
 
     const handleGoogleSignIn = async () => {
@@ -134,6 +132,7 @@ export default function ProModal({
 
     const handleSignOut = async () => {
         await signOut();
+        setEmail("");
         toast({
             title: "Signed out",
         });
