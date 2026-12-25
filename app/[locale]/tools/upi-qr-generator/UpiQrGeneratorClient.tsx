@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 
@@ -30,6 +30,17 @@ export default function UpiQrGeneratorClient({ locale }: { locale: string }) {
     const [rawAmount, setRawAmount] = useState("2500");
     const [note, setNote] = useState("Invoice payment");
     const [copied, setCopied] = useState(false);
+
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const amountParam = params.get("amount");
+        if (amountParam !== null) {
+            const parsed = parseFloat(amountParam);
+            if (Number.isFinite(parsed) && parsed >= 0) {
+                setRawAmount(String(parsed));
+            }
+        }
+    }, []);
 
     const qrContainerRef = useRef<HTMLDivElement | null>(null);
 

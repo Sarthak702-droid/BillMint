@@ -10,10 +10,10 @@ import { createHash } from "node:crypto";
  * Deliberately per-instance and unshared: it is an optimisation, not a store.
  * A serverless cold start simply starts empty.
  */
-const MAX_ENTRIES = 8;
+const MAX_ENTRIES = 32;
 
 /** Total cache ceiling. A PDF with a large embedded logo is not small. */
-const MAX_BYTES = 16 * 1024 * 1024;
+const MAX_BYTES = 32 * 1024 * 1024;
 
 type Entry = { key: string; pdf: Uint8Array };
 

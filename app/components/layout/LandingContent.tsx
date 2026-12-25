@@ -1,5 +1,6 @@
 import { ArrowRight, QrCode, ShieldCheck, Zap } from "lucide-react";
 
+import GuideView from "@/app/components/guide/GuideView";
 import { getMessages } from "@/i18n/messages";
 import { Link } from "@/i18n/navigation";
 import { buildFaqJsonLd } from "@/lib/seo";
@@ -47,7 +48,7 @@ type Variant = "home" | "guide";
 /**
  * `home` keeps the page rankable without burying the builder: the heading, the
  * intro and the FAQ, whose schema is the part that earns a rich result.
- * `guide` carries the long-form sections on their own page.
+ * `guide` renders the dedicated interactive product guide at `/guide`.
  *
  * One component and one set of message keys serve both, so the two cannot
  * drift apart.
@@ -66,12 +67,16 @@ export default async function LandingContent({
 
     if (!landing) return null;
 
-    const isGuide = variant === "guide";
+    if (variant === "guide") {
+        return <GuideView landing={landing} />;
+    }
+
+    const faqs = Object.values(landing.faq);
 
     return (
-        <section className="border-t border-border bg-card">
-            <div className="container py-16 md:py-24">
-                <div className="mx-auto max-w-3xl">
+        <section className="border-t border-border bg-background">
+            <div className="mx-auto w-full max-w-4xl px-4 py-16 sm:px-6 md:py-24">
+                <div>
                     {/*
                      * The page's real h1. The builder's heading was demoted to
                      * a paragraph — see InvoiceForm — because an invoice
@@ -79,124 +84,82 @@ export default async function LandingContent({
                      * which meant the document had several competing h1s made
                      * of the user's own data.
                      */}
-                    {/*
-                     * Distinct heading and lede per page. Serving the same h1
-                     * and the same opening paragraph on two URLs is
-                     * near-duplicate content, and the two would compete.
-                     */}
-                    <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">
-                        {isGuide ? (landing.guideH1 ?? landing.h1) : landing.h1}
+                    <h1 className="text-3xl font-semibold tracking-tight text-foreground md:text-4xl">
+                        {landing.h1}
                     </h1>
-                    <p className="mt-5 text-lg leading-relaxed text-muted-foreground">
-                        {isGuide
-                            ? (landing.guideIntro ?? landing.intro)
-                            : landing.intro}
+                    <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted-foreground md:text-lg">
+                        {landing.intro}
                     </p>
 
-                    {!isGuide && (
-                        <>
-                            <div className="mt-7 flex flex-wrap items-center gap-2.5">
-                                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground">
-                                    <Zap className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                                    No OTP or spam calls
-                                </span>
-                                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground">
-                                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                                    AES-256 local-first privacy
-                                </span>
-                                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground">
-                                    <QrCode className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                                    Dynamic UPI QR inside PDF
-                                </span>
-                            </div>
+                    <div className="mt-7 flex flex-wrap items-center gap-2.5">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground">
+                            <Zap className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                            No OTP or spam calls
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground">
+                            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                            AES-256 local-first privacy
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground">
+                            <QrCode className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                            Dynamic UPI QR inside PDF
+                        </span>
+                    </div>
 
-                            <div className="mt-6 flex flex-wrap items-center gap-3">
-                                <Link
-                                    href="/tools"
-                                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:border-slate-400 hover:bg-muted dark:hover:border-slate-600"
-                                >
-                                    Free GST Tools
-                                    <ArrowRight className="h-4 w-4 text-muted-foreground" />
-                                </Link>
-                                <Link
-                                    href="/pricing"
-                                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white transition-colors hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-                                >
-                                    View Pricing
-                                    <ArrowRight className="h-4 w-4" />
-                                </Link>
-                            </div>
-                        </>
-                    )}
-                </div>
-
-                {isGuide && (
-                <div className="mx-auto mt-16 max-w-5xl">
-                    <h2 className="text-xl font-semibold tracking-tight">
-                        {landing.featuresHeading}
-                    </h2>
-                    <div className="mt-6 grid gap-8 md:grid-cols-3">
-                        {Object.values(landing.features).map((feature) => (
-                            <div key={feature.title}>
-                                <h3 className="text-base font-semibold">
-                                    {feature.title}
-                                </h3>
-                                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                                    {feature.body}
-                                </p>
-                            </div>
-                        ))}
+                    <div className="mt-6 flex flex-wrap items-center gap-3">
+                        <Link
+                            href="/pricing"
+                            className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white transition-colors hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                        >
+                            View Pricing
+                            <ArrowRight className="h-4 w-4" />
+                        </Link>
+                        <Link
+                            href="/tools"
+                            className="inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+                        >
+                            Free GST Tools
+                            <ArrowRight className="h-4 w-4 text-muted-foreground" />
+                        </Link>
+                        <Link
+                            href="/guide"
+                            className="inline-flex h-10 items-center px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                        >
+                            How BillMint works
+                        </Link>
                     </div>
                 </div>
-                )}
-
-                {isGuide && (
-                <div className="mx-auto mt-16 max-w-5xl">
-                    <h2 className="text-xl font-semibold tracking-tight">
-                        {landing.howHeading}
-                    </h2>
-                    <ol className="mt-6 grid gap-8 md:grid-cols-3">
-                        {Object.values(landing.how).map((step, index) => (
-                            <li key={step.title}>
-                                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
-                                    {index + 1}
-                                </span>
-                                <h3 className="mt-3 text-base font-semibold">
-                                    {step.title}
-                                </h3>
-                                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                                    {step.body}
-                                </p>
-                            </li>
-                        ))}
-                    </ol>
-                </div>
-                )}
 
                 {/*
                  * The FAQ, and its schema, live on the homepage only. Emitting
                  * the same FAQPage from two URLs makes them compete for the
                  * same rich result rather than reinforcing each other.
                  */}
-                {!isGuide && (
-                <div className="mx-auto mt-16 max-w-3xl">
-                    <h2 className="text-xl font-semibold tracking-tight">
+                <div className="mt-16 border-t border-border pt-12">
+                    <h2 className="text-xl font-semibold tracking-tight text-foreground">
                         {landing.faqHeading}
                     </h2>
-                    <dl className="mt-6 divide-y divide-border border-t border-border">
-                        {Object.values(landing.faq).map((item) => (
-                            <div key={item.q} className="py-5">
-                                <dt className="text-base font-medium">
-                                    {item.q}
-                                </dt>
-                                <dd className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                                    {item.a}
-                                </dd>
+                    <dl className="mt-6 divide-y divide-border border-y border-border">
+                        {faqs.map((item, idx) => (
+                            <div
+                                key={item.q}
+                                className="grid grid-cols-1 gap-2 py-5 sm:grid-cols-[36px_minmax(0,1fr)] sm:gap-4"
+                            >
+                                <span className="font-mono text-xs tabular-nums text-muted-foreground sm:pt-0.5">
+                                    0{idx + 1}
+                                </span>
+                                <div>
+                                    <dt className="text-base font-medium text-foreground">
+                                        {item.q}
+                                    </dt>
+                                    <dd className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                                        {item.a}
+                                    </dd>
+                                </div>
                             </div>
                         ))}
                     </dl>
                 </div>
-                )}
             </div>
 
             {/*
@@ -204,16 +167,12 @@ export default async function LandingContent({
              * above — so the markup and the schema can never disagree, which is
              * what Google's rich-results guidance actually requires.
              */}
-            {!isGuide && (
-                <script
-                    type="application/ld+json"
-                    dangerouslySetInnerHTML={{
-                        __html: JSON.stringify(
-                            buildFaqJsonLd(Object.values(landing.faq))
-                        ),
-                    }}
-                />
-            )}
+            <script
+                type="application/ld+json"
+                dangerouslySetInnerHTML={{
+                    __html: JSON.stringify(buildFaqJsonLd(faqs)),
+                }}
+            />
         </section>
     );
 }

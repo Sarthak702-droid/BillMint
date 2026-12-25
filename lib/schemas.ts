@@ -26,6 +26,40 @@ const imageDataUrl = z
   );
 
 // Field Validators
+const ISO_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function formatCalendarSafeDate(val: Date | string | number): string {
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    const match = ISO_DATE_ONLY_RE.exec(trimmed);
+    if (match) {
+      const [, y, m, d] = match;
+      const year = Number(y);
+      const month = Number(m) - 1;
+      const day = Number(d);
+      const utc = new Date(Date.UTC(year, month, day));
+      if (
+        !Number.isNaN(utc.getTime()) &&
+        utc.getUTCFullYear() === year &&
+        utc.getUTCMonth() === month &&
+        utc.getUTCDate() === day
+      ) {
+        return utc.toLocaleDateString("en-US", {
+          ...DATE_OPTIONS,
+          timeZone: "UTC",
+        });
+      }
+      return "";
+    }
+  }
+  const parsed = new Date(val);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleDateString("en-US", {
+    ...DATE_OPTIONS,
+    timeZone: "Asia/Kolkata",
+  });
+}
+
 const fieldValidators = {
   name: z
     .string()
@@ -93,10 +127,18 @@ const fieldValidators = {
    */
   date: z
     .union([z.date(), z.string(), z.number()])
-    .pipe(z.coerce.date())
-    .transform((date) =>
-      new Date(date).toLocaleDateString("en-US", DATE_OPTIONS)
-    ),
+    .transform((val, ctx) => {
+      if (val === "" || val === null || val === undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid date" });
+        return z.NEVER;
+      }
+      const formatted = formatCalendarSafeDate(val);
+      if (!formatted) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid date" });
+        return z.NEVER;
+      }
+      return formatted;
+    }),
 
   // Items
   quantity: z.coerce
@@ -112,10 +154,10 @@ const fieldValidators = {
   // Strings
   string: z.string(),
   stringMin1: z.string().min(1, { message: "Must be at least 1 character" }),
-  stringToNumber: z.coerce.number(),
+  stringToNumber: z.coerce.number().finite().min(0).max(1_000_000_000_000),
 
   // Charges
-  stringToNumberWithMax: z.coerce.number().max(1000000),
+  stringToNumberWithMax: z.coerce.number().finite().min(0).max(1000000),
 
   stringOptional: z.string().optional(),
 
@@ -189,8 +231,25 @@ const ShippingDetailsSchema = z.object({
   costType: fieldValidators.string,
 });
 
+const SAFE_SIGNATURE_DATA_RE = /^data:image\/[a-z0-9.+-]+;base64,/i;
+const PROTOCOL_OR_URL_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+
+const safeSignatureData = (maxLen: number) =>
+  z
+    .string()
+    .max(maxLen)
+    .refine(
+      (value) => {
+        const trimmed = value.trim();
+        if (!trimmed) return true;
+        if (SAFE_SIGNATURE_DATA_RE.test(trimmed)) return true;
+        return !PROTOCOL_OR_URL_RE.test(trimmed);
+      },
+      { message: "Signature must be plain text or an embedded base64 image" }
+    );
+
 const SignatureSchema = z.object({
-  data: fieldValidators.string,
+  data: safeSignatureData(MAX_LOGO_CHARS),
   fontFamily: z
     .enum(SIGNATURE_FONTS.map((font) => font.name) as [string, ...string[]])
     .optional(),
@@ -243,4 +302,99 @@ const InvoiceSchema = z.object({
   details: InvoiceDetailsSchema,
 });
 
-export { InvoiceSchema, ItemSchema };
+
+const optionalFormattedDate = z
+  .union([z.date(), z.string(), z.number()])
+  .optional()
+  .transform((val) => {
+    if (val === undefined || val === null || val === "") return "";
+    return formatCalendarSafeDate(val);
+  });
+
+const StoredPartySchema = z.object({
+  name: z.string().max(150).default(""),
+  address: z.string().max(250).default(""),
+  zipCode: z.string().max(32).default(""),
+  city: z.string().max(100).default(""),
+  country: z.string().max(100).default(""),
+  email: z.string().max(150).optional(),
+  phone: z.string().max(64).default(""),
+  gstin: z.string().max(32).optional(),
+  stateCode: z.string().max(16).optional(),
+  customInputs: z.array(CustomInputSchema).max(20).optional(),
+});
+
+const StoredItemSchema = z.object({
+  name: z.string().max(250).default(""),
+  description: z.string().max(1500).optional(),
+  hsnSac: z.string().max(32).optional(),
+  quantity: z.coerce.number().min(0).default(0),
+  unitPrice: z.coerce
+    .number()
+    .min(0)
+    .lte(Number.MAX_SAFE_INTEGER)
+    .default(0),
+  total: z.coerce.number().finite().min(0).max(1_000_000_000_000).default(0),
+});
+
+const StoredPaymentInformationSchema = z.object({
+  bankName: z.string().max(150).optional(),
+  accountName: z.string().max(150).optional(),
+  accountNumber: z.string().max(64).optional(),
+  ifscCode: z.string().max(32).optional(),
+  upiId: z.string().max(120).optional(),
+  upiPayeeName: z.string().max(150).optional(),
+});
+
+const StoredSignatureSchema = z.object({
+  data: safeSignatureData(MAX_LOGO_CHARS),
+  fontFamily: z
+    .enum(SIGNATURE_FONTS.map((font) => font.name) as [string, ...string[]])
+    .optional(),
+});
+
+const StoredInvoiceDetailsSchema = z.object({
+  theme: ThemeSchema.optional(),
+  invoiceLogo: imageDataUrl.optional(),
+  documentType: z.enum(["tax_invoice", "bill_of_supply"]).optional(),
+  placeOfSupply: z.string().max(64).optional(),
+  reverseCharge: z.boolean().optional(),
+  taxMode: z.enum(["intra", "inter"]).optional(),
+  invoiceNumber: z.string().max(120).default(""),
+  invoiceDate: optionalFormattedDate,
+  dueDate: optionalFormattedDate,
+  purchaseOrderNumber: z.string().max(120).optional(),
+  currency: z.string().max(16).default("INR"),
+  language: z.string().max(32).default("English"),
+  items: z.array(StoredItemSchema).max(200).default([]),
+  paymentInformation: StoredPaymentInformationSchema.optional(),
+  taxDetails: TaxDetailsSchema.optional(),
+  discountDetails: DiscountDetailsSchema.optional(),
+  shippingDetails: ShippingDetailsSchema.optional(),
+  subTotal: z.coerce.number().finite().min(0).max(1_000_000_000_000).default(0),
+  totalAmount: z.coerce.number().finite().min(0).max(1_000_000_000_000).default(0),
+  totalAmountInWords: z.string().max(500).default(""),
+  additionalNotes: z.string().max(2000).optional(),
+  paymentTerms: z.string().max(500).default(""),
+  signature: StoredSignatureSchema.optional(),
+  updatedAt: z.string().max(64).optional(),
+  paymentStatus: z.enum(["unpaid", "paid", "partial", "draft"]).optional(),
+  paidAmount: z.coerce.number().min(0).optional(),
+  paidAt: z.string().max(64).optional(),
+  savedAtMs: z.number().optional(),
+  pdfTemplate: z.coerce.number().int().min(1).max(50).default(1),
+});
+
+/**
+ * Schema for saved/synced/batch-exported invoices (such as Monthly CA Zip Pack
+ * and Cloud Sync). Enforces all SSRF, payload-size, and type bounds while
+ * permitting drafts that lack optional party/date fields.
+ */
+const StoredInvoiceSchema = z.object({
+  sender: StoredPartySchema,
+  receiver: StoredPartySchema,
+  details: StoredInvoiceDetailsSchema,
+});
+
+export { InvoiceSchema, ItemSchema, StoredInvoiceSchema };
+

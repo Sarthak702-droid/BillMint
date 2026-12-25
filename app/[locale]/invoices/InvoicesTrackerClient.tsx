@@ -60,6 +60,7 @@ import { isProActive } from "@/lib/proStore";
 import type { InvoiceType } from "@/types";
 import {
     AlertTriangle,
+    Archive,
     BookmarkPlus,
     CheckCircle2,
     Clock,
@@ -77,6 +78,11 @@ import {
 
 const ProModal = dynamic(
     () => import("@/app/components/modals/pro/ProModal"),
+    { ssr: false }
+);
+
+const CaPackModal = dynamic(
+    () => import("@/app/components/modals/invoice/CaPackModal"),
     { ssr: false }
 );
 
@@ -265,6 +271,7 @@ export default function InvoicesTrackerClient() {
     const [selectedCurrency, setSelectedCurrency] = useState<string>("INR");
     const [proActive, setProActive] = useState(false);
     const [proModalOpen, setProModalOpen] = useState(false);
+    const [caPackOpen, setCaPackOpen] = useState(false);
     const [pendingDeleteInvoice, setPendingDeleteInvoice] = useState<string | null>(null);
     const [dayKey, setDayKey] = useState(() => getLocalDayKey());
 
@@ -558,6 +565,16 @@ export default function InvoicesTrackerClient() {
                                 </SelectContent>
                             </Select>
                         )}
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={savedInvoices.length === 0}
+                            onClick={() => setCaPackOpen(true)}
+                        >
+                            <Archive className="mr-1.5 h-4 w-4" />
+                            CA Zip Pack
+                        </Button>
                         <Button
                             type="button"
                             variant="outline"
@@ -1214,6 +1231,16 @@ export default function InvoicesTrackerClient() {
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
+
+            {caPackOpen && (
+                <CaPackModal
+                    open={caPackOpen}
+                    onOpenChange={setCaPackOpen}
+                    invoices={savedInvoices}
+                    proActive={proActive}
+                    onOpenProModal={() => setProModalOpen(true)}
+                />
+            )}
 
             {proModalOpen && (
                 <ProModal
