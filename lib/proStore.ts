@@ -18,7 +18,11 @@ import {
 } from "@/lib/plans";
 import { clearLocalAccountDataIfSwitched } from "@/lib/cloudSyncMeta";
 import { readSecure, removeSecure, writeSecure } from "@/lib/secureStore";
-import type { PortalRole, SubscriptionState } from "@/lib/subscription";
+import type {
+  CancellationMode,
+  PortalRole,
+  SubscriptionState,
+} from "@/lib/subscription";
 import type { TeamRole } from "@/lib/team";
 
 export {
@@ -34,6 +38,7 @@ export {
   resolvePlanTier,
 };
 export type {
+  CancellationMode,
   PlanCapabilities,
   PlanFeature,
   PlanTier,
@@ -61,7 +66,7 @@ export type ProState = {
   waitlistInterests?: string[];
   activatedAt?: number;
   verifiedAt?: number;
-  // Subscription lifecycle & grace window
+  // Subscription lifecycle, grace window & cancellation
   expiresAt?: string | null;
   gracePeriodEndsAt?: string | null;
   daysRemaining?: number | null;
@@ -69,6 +74,9 @@ export type ProState = {
   isLifetime?: boolean;
   subscriptionState?: SubscriptionState;
   isReadOnlyGrace?: boolean;
+  cancelAtPeriodEnd?: boolean;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
   expiredPlan?: ProPlanId | null;
   // Workspace RBAC
   workspaceOwnerId?: string | null;
@@ -96,6 +104,9 @@ type VerifyApiResponse = {
   isLifetime?: boolean;
   subscriptionState?: SubscriptionState;
   isReadOnlyGrace?: boolean;
+  cancelAtPeriodEnd?: boolean;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
   error?: string;
 };
 
@@ -120,6 +131,9 @@ type EntitlementApiResponse = {
   isLifetime?: boolean;
   subscriptionState?: SubscriptionState;
   isReadOnlyGrace?: boolean;
+  cancelAtPeriodEnd?: boolean;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
   expiredPlan?: ProPlanId | null;
   workspaceOwnerId?: string | null;
   workspaceRole?: TeamRole;
@@ -274,6 +288,9 @@ export async function activateLicenseKey(
     isLifetime: Boolean(data.isLifetime),
     subscriptionState: data.subscriptionState ?? "active",
     isReadOnlyGrace: Boolean(data.isReadOnlyGrace),
+    cancelAtPeriodEnd: Boolean(data.cancelAtPeriodEnd),
+    cancelledAt: data.cancelledAt ?? null,
+    cancelReason: data.cancelReason ?? null,
     activatedAt: existing.activatedAt ?? Date.now(),
     verifiedAt: Date.now(),
   };
@@ -290,7 +307,8 @@ export async function activateLicenseKey(
   return { ok: true, state: nextState };
 }
 
-let inflightEntitlementSync: Promise<ProState> | null = null;
+export type EntitlementSyncResult = { ok: boolean; state: ProState };
+let inflightEntitlementSync: Promise<EntitlementSyncResult> | null = null;
 let inflightSyncEpoch = -1;
 
 function resolveNormalizedRoleFields(
@@ -331,7 +349,7 @@ function resolveNormalizedRoleFields(
   };
 }
 
-async function runEntitlementSyncOnce(): Promise<ProState> {
+async function runEntitlementSyncOnce(): Promise<EntitlementSyncResult> {
   const startEpoch = proStateMutationEpoch;
   const existing = await readProState();
 
@@ -348,25 +366,25 @@ async function runEntitlementSyncOnce(): Promise<ProState> {
     });
 
     if (proStateMutationEpoch !== startEpoch) {
-      return await readProState();
+      return { ok: false, state: await readProState() };
     }
 
     if (!res.ok) {
-      return await readProState();
+      return { ok: false, state: await readProState() };
     }
 
     const data = (await res.json().catch(() => ({}))) as EntitlementApiResponse;
     if (!data.ok || data.degraded) {
-      return await readProState();
+      return { ok: false, state: await readProState() };
     }
 
     // Re-read storage immediately before writing to guard against concurrent mutations.
     if (proStateMutationEpoch !== startEpoch) {
-      return await readProState();
+      return { ok: false, state: await readProState() };
     }
     const latest = await readProState();
     if (proStateMutationEpoch !== startEpoch) {
-      return latest;
+      return { ok: false, state: latest };
     }
 
     const serverPlan = normalizePlanId(data.plan);
@@ -403,6 +421,9 @@ async function runEntitlementSyncOnce(): Promise<ProState> {
         (latest.graceDaysRemaining ?? null) !== (data.graceDaysRemaining ?? null) ||
         Boolean(latest.isLifetime) !== false ||
         Boolean(latest.isReadOnlyGrace) !== false ||
+        Boolean(latest.cancelAtPeriodEnd) !== false ||
+        (latest.cancelledAt ?? null) !== null ||
+        (latest.cancelReason ?? null) !== null ||
         prevCapsJson !== nextCapsJson ||
         (latest.workspaceOwnerId ?? null) !== (roleFields.workspaceOwnerId ?? null) ||
         (latest.portalRole ?? "admin") !== roleFields.portalRole ||
@@ -428,6 +449,9 @@ async function runEntitlementSyncOnce(): Promise<ProState> {
           isLifetime: false,
           subscriptionState: nextSubState,
           isReadOnlyGrace: false,
+          cancelAtPeriodEnd: false,
+          cancelledAt: null,
+          cancelReason: null,
           expiredPlan: nextExpiredPlan,
           ...roleFields,
         };
@@ -441,9 +465,9 @@ async function runEntitlementSyncOnce(): Promise<ProState> {
           await writeSecure(PRO_STATE_KEY, cleared);
         }
         notifyProUpdated();
-        return cleared;
+        return { ok: true, state: cleared };
       }
-      return latest;
+      return { ok: true, state: latest };
     }
 
     const nextUserId = data.user?.id ?? null;
@@ -488,6 +512,9 @@ async function runEntitlementSyncOnce(): Promise<ProState> {
       isLifetime: Boolean(data.isLifetime),
       subscriptionState: nextSubState,
       isReadOnlyGrace: Boolean(data.isReadOnlyGrace),
+      cancelAtPeriodEnd: Boolean(data.cancelAtPeriodEnd),
+      cancelledAt: data.cancelledAt ?? null,
+      cancelReason: data.cancelReason ?? null,
       expiredPlan: null,
       ...roleFields,
       activatedAt: latest.activatedAt ?? Date.now(),
@@ -516,6 +543,10 @@ async function runEntitlementSyncOnce(): Promise<ProState> {
       (latest.subscriptionState ?? "free") !==
         (nextState.subscriptionState ?? "free") ||
       Boolean(latest.isReadOnlyGrace) !== Boolean(nextState.isReadOnlyGrace) ||
+      Boolean(latest.cancelAtPeriodEnd) !==
+        Boolean(nextState.cancelAtPeriodEnd) ||
+      (latest.cancelledAt ?? null) !== (nextState.cancelledAt ?? null) ||
+      (latest.cancelReason ?? null) !== (nextState.cancelReason ?? null) ||
       (latest.expiredPlan ?? null) !== (nextState.expiredPlan ?? null) ||
       (latest.workspaceOwnerId ?? null) !== (nextState.workspaceOwnerId ?? null) ||
       (latest.portalRole ?? "admin") !== nextState.portalRole ||
@@ -529,15 +560,15 @@ async function runEntitlementSyncOnce(): Promise<ProState> {
       notifyProUpdated();
     }
 
-    return nextState;
+    return { ok: true, state: nextState };
   } catch {
-    return await readProState();
+    return { ok: false, state: await readProState() };
   }
 }
 
-export async function syncEntitlementFromServer(): Promise<ProState> {
+export async function syncEntitlementWithStatus(): Promise<EntitlementSyncResult> {
   if (typeof window === "undefined") {
-    return { plan: "free", tier: "free" };
+    return { ok: false, state: { plan: "free", tier: "free" } };
   }
 
   if (inflightEntitlementSync && inflightSyncEpoch === proStateMutationEpoch) {
@@ -555,9 +586,130 @@ export async function syncEntitlementFromServer(): Promise<ProState> {
 
   const result = await promise;
   if (proStateMutationEpoch !== capturedEpoch) {
-    return syncEntitlementFromServer();
+    return syncEntitlementWithStatus();
   }
   return result;
+}
+
+export async function syncEntitlementFromServer(): Promise<ProState> {
+  const result = await syncEntitlementWithStatus();
+  return result.state;
+}
+
+export async function cancelSubscription(params: {
+  mode: CancellationMode;
+  reason?: string;
+  expectedUserId?: string | null;
+}): Promise<{
+  ok: boolean;
+  error?: string;
+  mode?: CancellationMode;
+  expiresAt?: string | null;
+  cancelAtPeriodEnd?: boolean;
+  alreadyCancelled?: boolean;
+  syncFailed?: boolean;
+  state?: ProState;
+}> {
+  try {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (params.expectedUserId) {
+      headers["x-billmint-user-id"] = params.expectedUserId;
+    }
+
+    const res = await fetch("/api/payments/cancel", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        mode: params.mode,
+        ...(params.reason?.trim() ? { reason: params.reason.trim() } : {}),
+      }),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      mode?: CancellationMode;
+      expiresAt?: string | null;
+      cancelAtPeriodEnd?: boolean;
+      alreadyCancelled?: boolean;
+    };
+
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        error: data.error ?? "Could not cancel your subscription right now.",
+      };
+    }
+
+    bumpMutationEpoch();
+    const sync = await syncEntitlementWithStatus();
+    return {
+      ok: true,
+      mode: data.mode ?? params.mode,
+      expiresAt: data.expiresAt ?? null,
+      cancelAtPeriodEnd: Boolean(data.cancelAtPeriodEnd),
+      alreadyCancelled: Boolean(data.alreadyCancelled),
+      ...(sync.ok ? { state: sync.state } : { syncFailed: true }),
+    };
+  } catch {
+    return {
+      ok: false,
+      error: "Network error while cancelling subscription. Please try again.",
+    };
+  }
+}
+
+export async function resumeSubscription(params?: {
+  expectedUserId?: string | null;
+}): Promise<{
+  ok: boolean;
+  error?: string;
+  alreadyActive?: boolean;
+  expiresAt?: string | null;
+  syncFailed?: boolean;
+  state?: ProState;
+}> {
+  try {
+    const headers: Record<string, string> = {};
+    if (params?.expectedUserId) {
+      headers["x-billmint-user-id"] = params.expectedUserId;
+    }
+
+    const res = await fetch("/api/payments/resume", {
+      method: "POST",
+      headers,
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      alreadyActive?: boolean;
+      expiresAt?: string | null;
+    };
+
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        error: data.error ?? "Could not resume your subscription right now.",
+      };
+    }
+
+    bumpMutationEpoch();
+    const sync = await syncEntitlementWithStatus();
+    return {
+      ok: true,
+      alreadyActive: Boolean(data.alreadyActive),
+      expiresAt: data.expiresAt ?? null,
+      ...(sync.ok ? { state: sync.state } : { syncFailed: true }),
+    };
+  } catch {
+    return {
+      ok: false,
+      error: "Network error while resuming subscription. Please try again.",
+    };
+  }
 }
 
 export async function clearProLicense(): Promise<void> {

@@ -11,7 +11,9 @@ import {
 } from "@/lib/plans";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import {
+    GRACE_PERIOD_DAYS,
     computeSubscriptionLifecycle,
+    type CancellationMode,
     type SubscriptionLifecycle,
     type SubscriptionState,
 } from "@/lib/subscription";
@@ -49,6 +51,9 @@ export type ProLicenseVerification = {
     isLifetime?: boolean;
     subscriptionState?: SubscriptionState;
     isReadOnlyGrace?: boolean;
+    cancelAtPeriodEnd?: boolean;
+    cancelledAt?: string | null;
+    cancelReason?: string | null;
     conflict?: boolean;
     lookupError?: boolean;
     error?: string;
@@ -67,6 +72,9 @@ export type UserEntitlement = {
     isLifetime: boolean;
     subscriptionState: SubscriptionState;
     isReadOnlyGrace: boolean;
+    cancelAtPeriodEnd: boolean;
+    cancelledAt: string | null;
+    cancelReason: string | null;
     expiredPlan?: ProPlanId | null;
     lookupError?: boolean;
 };
@@ -81,6 +89,9 @@ type DbLicenseRecord = {
     userId: string | null;
     userEmail: string | null;
     activatedAt: string | null;
+    cancelAtPeriodEnd: boolean;
+    cancelledAt: string | null;
+    cancelReason: string | null;
 };
 
 type DbLookupResult =
@@ -99,9 +110,23 @@ type CachedDbLookup = {
     expiresAt: number;
 };
 
+const SELECT_WITH_CANCEL =
+    "id, license_key, plan, status, expires_at, email, user_id, user_email, activated_at, cancel_at_period_end, cancelled_at, cancel_reason";
+const SELECT_WITH_BINDING =
+    "id, license_key, plan, status, expires_at, email, user_id, user_email, activated_at";
+const SELECT_LEGACY =
+    "id, license_key, plan, status, expires_at, email, activated_at";
+
 const CACHE_TTL_MS = 60_000;
 const MAX_CACHE_ENTRIES = 1_000;
 const licenseCache = new Map<string, CachedDbLookup>();
+const licenseCacheGeneration = new Map<string, number>();
+let cacheFloorGeneration = 0;
+let cacheGenerationSeq = 0;
+
+function getCacheGeneration(normalizedKey: string): number {
+    return licenseCacheGeneration.get(normalizedKey) ?? cacheFloorGeneration;
+}
 
 function sha256(value: string): Buffer {
     return crypto.createHash("sha256").update(value, "utf8").digest();
@@ -134,7 +159,14 @@ function matchEnvLicensePlan(supplied: string): ProPlanId | null {
     return null;
 }
 
-function setCachedRecord(key: string, record: DbLicenseRecord | null): void {
+function setCachedRecord(
+    key: string,
+    record: DbLicenseRecord | null,
+    expectedGeneration: number
+): void {
+    // Discard stale lookup results that started before a cache invalidation.
+    if (getCacheGeneration(key) !== expectedGeneration) return;
+
     const now = Date.now();
     if (licenseCache.size >= MAX_CACHE_ENTRIES) {
         for (const [k, entry] of licenseCache) {
@@ -149,7 +181,15 @@ function setCachedRecord(key: string, record: DbLicenseRecord | null): void {
 }
 
 export function invalidateLicenseCache(rawKey: string): void {
-    licenseCache.delete(normalizeLicenseKey(rawKey));
+    const key = normalizeLicenseKey(rawKey);
+    if (!key) return;
+    const nextGen = ++cacheGenerationSeq;
+    if (licenseCacheGeneration.size >= MAX_CACHE_ENTRIES * 2) {
+        cacheFloorGeneration = nextGen;
+        licenseCacheGeneration.clear();
+    }
+    licenseCacheGeneration.set(key, nextGen);
+    licenseCache.delete(key);
 }
 
 function mapDbRow(row: Record<string, unknown>): DbLicenseRecord {
@@ -173,6 +213,11 @@ function mapDbRow(row: Record<string, unknown>): DbLicenseRecord {
                 : null,
         activatedAt:
             typeof row.activated_at === "string" ? row.activated_at : null,
+        cancelAtPeriodEnd: Boolean(row.cancel_at_period_end),
+        cancelledAt:
+            typeof row.cancelled_at === "string" ? row.cancelled_at : null,
+        cancelReason:
+            typeof row.cancel_reason === "string" ? row.cancel_reason : null,
     };
 }
 
@@ -182,9 +227,20 @@ function isMissingBindingColumnError(error: {
 }): boolean {
     const msg = error.message ?? "";
     return (
-        error.code === "42703" ||
-        msg.includes("user_id") ||
-        msg.includes("user_email")
+        error.code === "42703" &&
+        (msg.includes("user_id") || msg.includes("user_email"))
+    ) || msg.includes("user_id") || msg.includes("user_email");
+}
+
+function isMissingCancellationColumnError(error: {
+    code?: string;
+    message?: string;
+}): boolean {
+    const msg = error.message ?? "";
+    return (
+        msg.includes("cancel_at_period_end") ||
+        msg.includes("cancelled_at") ||
+        msg.includes("cancel_reason")
     );
 }
 
@@ -202,13 +258,30 @@ async function fetchDbLicenseByKey(
     const supabase = getSupabaseAdmin();
     if (!supabase) return { ok: true, record: null };
 
+    const lookupGen = getCacheGeneration(supplied);
+
     let { data, error } = await supabase
         .from("pro_licenses")
-        .select(
-            "id, license_key, plan, status, expires_at, email, user_id, user_email, activated_at"
-        )
+        .select(SELECT_WITH_CANCEL)
         .eq("license_key", supplied)
         .maybeSingle();
+
+    if (error && isMissingCancellationColumnError(error)) {
+        const withoutCancel = await supabase
+            .from("pro_licenses")
+            .select(SELECT_WITH_BINDING)
+            .eq("license_key", supplied)
+            .maybeSingle();
+        data = withoutCancel.data
+            ? {
+                  ...withoutCancel.data,
+                  cancel_at_period_end: false,
+                  cancelled_at: null,
+                  cancel_reason: null,
+              }
+            : null;
+        error = withoutCancel.error;
+    }
 
     if (error && isMissingBindingColumnError(error)) {
         console.warn(
@@ -216,10 +289,19 @@ async function fetchDbLicenseByKey(
         );
         const legacy = await supabase
             .from("pro_licenses")
-            .select("id, license_key, plan, status, expires_at, email, activated_at")
+            .select(SELECT_LEGACY)
             .eq("license_key", supplied)
             .maybeSingle();
-        data = legacy.data ? { ...legacy.data, user_id: null, user_email: null } : null;
+        data = legacy.data
+            ? {
+                  ...legacy.data,
+                  user_id: null,
+                  user_email: null,
+                  cancel_at_period_end: false,
+                  cancelled_at: null,
+                  cancel_reason: null,
+              }
+            : null;
         error = legacy.error;
     }
 
@@ -228,8 +310,16 @@ async function fetchDbLicenseByKey(
         return { ok: false, lookupError: true };
     }
 
+    // If invalidated while in-flight, discard and refetch once so callers never see stale state.
+    if (getCacheGeneration(supplied) !== lookupGen) {
+        if (!bypassCache) {
+            return fetchDbLicenseByKey(supplied, true);
+        }
+        return { ok: true, record: null };
+    }
+
     const record = data ? mapDbRow(data as Record<string, unknown>) : null;
-    setCachedRecord(supplied, record);
+    setCachedRecord(supplied, record, lookupGen);
     return { ok: true, record };
 }
 
@@ -311,7 +401,11 @@ function pickBestLicense(
         }
 
         // Compare expiry across BOTH same-plan and different-plan candidates (e.g. pro_monthly vs pro_yearly).
-        if (compareLicenseExpiry(candidate, best) > 0) {
+        const expiryDiff = compareLicenseExpiry(candidate, best);
+        if (expiryDiff > 0) {
+            best = candidate;
+            bestLifecycle = candidateLifecycle;
+        } else if (expiryDiff === 0 && !candidate.cancelAtPeriodEnd && best.cancelAtPeriodEnd) {
             best = candidate;
             bestLifecycle = candidateLifecycle;
         }
@@ -337,8 +431,9 @@ async function tryBindLicenseToOwner(
 
     const nowIso = new Date().toISOString();
     const ownerEmail = normalizeEmail(owner.email);
+    const cacheGenBeforeBind = getCacheGeneration(record.licenseKey);
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
         .from("pro_licenses")
         .update({
             user_id: owner.userId,
@@ -349,12 +444,38 @@ async function tryBindLicenseToOwner(
         .eq("id", record.id)
         .eq("status", "active")
         .is("user_id", null)
-        .select(
-            "id, license_key, plan, status, expires_at, email, user_id, user_email, activated_at"
-        )
+        .select(SELECT_WITH_CANCEL)
         .maybeSingle();
 
+    if (error && isMissingCancellationColumnError(error)) {
+        const fallback = await supabase
+            .from("pro_licenses")
+            .update({
+                user_id: owner.userId,
+                user_email: ownerEmail,
+                activated_at: record.activatedAt ?? nowIso,
+                updated_at: nowIso,
+            })
+            .eq("id", record.id)
+            .eq("status", "active")
+            .is("user_id", null)
+            .select(SELECT_WITH_BINDING)
+            .maybeSingle();
+        data = fallback.data
+            ? {
+                  ...fallback.data,
+                  cancel_at_period_end: false,
+                  cancelled_at: null,
+                  cancel_reason: null,
+              }
+            : null;
+        error = fallback.error;
+    }
+
+    const invalidatedDuringBind =
+        getCacheGeneration(record.licenseKey) !== cacheGenBeforeBind;
     invalidateLicenseCache(record.licenseKey);
+    const cacheGenAfterBind = getCacheGeneration(record.licenseKey);
 
     if (error) {
         if (isMissingBindingColumnError(error)) {
@@ -376,7 +497,9 @@ async function tryBindLicenseToOwner(
         return { ok: false, reason: "conflict_or_inactive" };
     }
 
-    setCachedRecord(record.licenseKey, updated);
+    if (!invalidatedDuringBind) {
+        setCachedRecord(record.licenseKey, updated, cacheGenAfterBind);
+    }
     return { ok: true, record: updated };
 }
 
@@ -389,6 +512,14 @@ function lifecycleFields(lifecycle: SubscriptionLifecycle) {
         isLifetime: lifecycle.isLifetime,
         subscriptionState: lifecycle.state,
         isReadOnlyGrace: lifecycle.isReadOnlyGrace,
+    };
+}
+
+function cancellationFields(record: DbLicenseRecord) {
+    return {
+        cancelAtPeriodEnd: record.cancelAtPeriodEnd,
+        cancelledAt: record.cancelledAt,
+        cancelReason: record.cancelReason,
     };
 }
 
@@ -414,6 +545,9 @@ export async function verifyProLicenseKey(
             source: "env",
             boundToUser: Boolean(owner?.userId),
             boundEmail: normalizeEmail(owner?.email),
+            cancelAtPeriodEnd: false,
+            cancelledAt: null,
+            cancelReason: null,
             ...lifecycleFields(life),
         };
     }
@@ -446,6 +580,9 @@ export async function verifyProLicenseKey(
             subscriptionState: initialLifecycle.state,
             expiresAt: initialLifecycle.expiresAt,
             gracePeriodEndsAt: initialLifecycle.gracePeriodEndsAt,
+            cancelAtPeriodEnd: record.cancelAtPeriodEnd,
+            cancelledAt: record.cancelledAt,
+            cancelReason: record.cancelReason,
             error:
                 initialLifecycle.state === "grace"
                     ? "Your subscription has expired and is in read-only grace mode. Please renew to resume."
@@ -473,6 +610,7 @@ export async function verifyProLicenseKey(
             source: "db",
             boundToUser: true,
             boundEmail: record.userEmail ?? ownerEmail,
+            ...cancellationFields(record),
             ...lifecycleFields(initialLifecycle),
         };
     }
@@ -550,7 +688,96 @@ export async function verifyProLicenseKey(
         source: "db",
         boundToUser: Boolean(record.userId && ownerUserId === record.userId),
         boundEmail: record.userEmail ?? record.email ?? null,
+        ...cancellationFields(record),
         ...lifecycleFields(finalLifecycle),
+    };
+}
+
+async function fetchOwnedActiveLicenseRows(userId: string): Promise<
+    | { ok: true; rows: DbLicenseRecord[]; cancellationColumnsAvailable: boolean }
+    | { ok: false; error: { code?: string; message?: string } }
+> {
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+        return { ok: true, rows: [], cancellationColumnsAvailable: true };
+    }
+
+    const primary = await supabase
+        .from("pro_licenses")
+        .select(SELECT_WITH_CANCEL)
+        .eq("user_id", userId)
+        .eq("status", "active");
+
+    if (!primary.error) {
+        return {
+            ok: true,
+            rows: ((primary.data ?? []) as Array<Record<string, unknown>>).map(mapDbRow),
+            cancellationColumnsAvailable: true,
+        };
+    }
+
+    if (isMissingCancellationColumnError(primary.error)) {
+        const fallback = await supabase
+            .from("pro_licenses")
+            .select(SELECT_WITH_BINDING)
+            .eq("user_id", userId)
+            .eq("status", "active");
+        if (fallback.error) {
+            return { ok: false, error: fallback.error };
+        }
+        return {
+            ok: true,
+            rows: ((fallback.data ?? []) as Array<Record<string, unknown>>).map((row) =>
+                mapDbRow({
+                    ...row,
+                    cancel_at_period_end: false,
+                    cancelled_at: null,
+                    cancel_reason: null,
+                })
+            ),
+            cancellationColumnsAvailable: false,
+        };
+    }
+
+    return { ok: false, error: primary.error };
+}
+
+type EmailReservedLookupResult =
+    | { ok: true; rows: DbLicenseRecord[] }
+    | { ok: false; error: { message?: string; code?: string } };
+
+async function fetchUnboundEmailReservedLicenses(
+    email: string,
+    cancellationColumnsAvailable: boolean
+): Promise<EmailReservedLookupResult> {
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+        return { ok: false, error: { message: "Database client unavailable" } };
+    }
+
+    const escapedEmail = email.replace(/[%_\\]/g, "\\$&");
+    const selectCols = cancellationColumnsAvailable
+        ? SELECT_WITH_CANCEL
+        : SELECT_WITH_BINDING;
+    const { data, error } = await supabase
+        .from("pro_licenses")
+        .select(selectCols)
+        .is("user_id", null)
+        .eq("status", "active")
+        .ilike("email", escapedEmail);
+
+    if (error) {
+        return { ok: false, error };
+    }
+    if (!data?.length) {
+        return { ok: true, rows: [] };
+    }
+
+    return {
+        ok: true,
+        rows: (data as unknown as Array<Record<string, unknown>>)
+            .map(mapDbRow)
+            .filter((r) => r.email === email),
     };
 }
 
@@ -576,6 +803,9 @@ export async function getEntitlementForUser(
         isLifetime: false,
         subscriptionState: "free",
         isReadOnlyGrace: false,
+        cancelAtPeriodEnd: false,
+        cancelledAt: null,
+        cancelReason: null,
         expiredPlan: null,
     };
 
@@ -585,59 +815,39 @@ export async function getEntitlementForUser(
     const supabase = getSupabaseAdmin();
     if (!supabase) return empty;
 
-    const { data, error } = await supabase
-        .from("pro_licenses")
-        .select(
-            "id, license_key, plan, status, expires_at, email, user_id, user_email, activated_at"
-        )
-        .eq("user_id", trimmedUserId)
-        .eq("status", "active");
-
-    if (error) {
-        if (isMissingBindingColumnError(error)) {
+    const ownedLookup = await fetchOwnedActiveLicenseRows(trimmedUserId);
+    if (!ownedLookup.ok) {
+        if (isMissingBindingColumnError(ownedLookup.error)) {
             return empty;
         }
         console.error(
             "[billmint:pro-license] user entitlement query failed:",
-            error.message
+            ownedLookup.error.message
         );
         return { ...empty, lookupError: true };
     }
 
     // Single consistent clock observation prevents grace-boundary races during selection.
     const nowMs = Date.now();
-    const allOwned = ((data ?? []) as Array<Record<string, unknown>>).map(mapDbRow);
+    const allOwned = ownedLookup.rows;
     const records = allOwned.filter((r) => isRecordReadable(r, nowMs));
     const hasWriteEligibleOwned = records.some((r) => isRecordActive(r, nowMs));
 
     const normalizedEmail = normalizeEmail(email);
     // Do not let an owned grace license block claiming a newly purchased active license by email.
     if (!hasWriteEligibleOwned && normalizedEmail && emailVerified === true) {
-        const escapedEmail = normalizedEmail.replace(/[%_\\]/g, "\\$&");
-        const { data: emailRows, error: emailError } = await supabase
-            .from("pro_licenses")
-            .select(
-                "id, license_key, plan, status, expires_at, email, user_id, user_email, activated_at"
-            )
-            .is("user_id", null)
-            .eq("status", "active")
-            .ilike("email", escapedEmail);
-
-        if (emailError && !isMissingBindingColumnError(emailError)) {
+        const emailLookup = await fetchUnboundEmailReservedLicenses(
+            normalizedEmail,
+            ownedLookup.cancellationColumnsAvailable
+        );
+        if (!emailLookup.ok) {
             console.error(
-                "[billmint:pro-license] email entitlement lookup failed:",
-                emailError.message
+                "[billmint:pro-license] unbound email license lookup failed:",
+                emailLookup.error.message
             );
-            return { ...empty, lookupError: true };
-        }
-
-        if (!emailError && emailRows?.length) {
-            for (const raw of emailRows as Array<Record<string, unknown>>) {
-                const candidate = mapDbRow(raw);
-                if (
-                    candidate.email === normalizedEmail &&
-                    isRecordActive(candidate, nowMs)
-                ) {
+        } else {
+            for (const candidate of emailLookup.rows) {
+                if (isRecordActive(candidate, nowMs)) {
                     const claimed = await tryBindLicenseToOwner(candidate, {
                         userId: trimmedUserId,
                         email: normalizedEmail,
@@ -681,6 +891,238 @@ export async function getEntitlementForUser(
         licenseKey: best.licenseKey || null,
         boundEmail: best.userEmail ?? best.email ?? normalizedEmail,
         source: "db",
+        ...cancellationFields(best),
         ...lifecycleFields(lifecycle),
+    };
+}
+
+export type CancelSubscriptionOutcome =
+    | {
+          ok: true;
+          alreadyCancelled: boolean;
+          mode: CancellationMode;
+          plan: ProPlanId;
+          tier: PlanTier;
+          affectedCount: number;
+          expiresAt: string | null;
+          cancelAtPeriodEnd: boolean;
+          cancelledAt: string | null;
+      }
+    | { ok: false; status: number; error: string };
+
+/**
+ * Cancels the authenticated owner's active subscription across ALL of their
+ * active/grace DB licenses (and verified email-reserved unbound licenses) so
+ * stacked or unclaimed rows can never silently restore access after cancellation.
+ */
+export async function cancelSubscriptionForUser(params: {
+    userId: string;
+    userEmail?: string | null;
+    emailVerified?: boolean | null;
+    mode: CancellationMode;
+    reason?: string | null;
+}): Promise<CancelSubscriptionOutcome> {
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+        return {
+            ok: false,
+            status: 503,
+            error: "Subscription database is not configured on this server.",
+        };
+    }
+
+    const { data, error } = await supabase.rpc("cancel_user_subscription", {
+        p_user_id: params.userId,
+        p_user_email: normalizeEmail(params.userEmail),
+        p_email_verified: params.emailVerified === true,
+        p_mode: params.mode,
+        p_reason: params.reason?.trim().slice(0, 300) || null,
+        p_grace_days: GRACE_PERIOD_DAYS,
+    });
+
+    if (error) {
+        if (error.code === "PGRST202" || error.code === "42883") {
+            return {
+                ok: false,
+                status: 503,
+                error: "Subscription cancellation schema is missing. Apply migration 0012_subscription_cancellation.sql.",
+            };
+        }
+        console.error(
+            "[billmint:pro-license] cancel_user_subscription rpc failed:",
+            error.message
+        );
+        return {
+            ok: false,
+            status: 500,
+            error: "Could not cancel your subscription right now.",
+        };
+    }
+
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row || typeof row !== "object") {
+        return {
+            ok: false,
+            status: 500,
+            error: "Unexpected cancellation response from database.",
+        };
+    }
+
+    const r = row as {
+        result_status?: string;
+        already_changed?: boolean;
+        plan?: string | null;
+        expires_at?: string | null;
+        cancelled_at?: string | null;
+        affected_count?: number;
+        affected_keys?: string[] | null;
+    };
+
+    if (r.result_status === "not_found") {
+        return {
+            ok: false,
+            status: 404,
+            error: "No active subscription found to cancel.",
+        };
+    }
+    if (r.result_status === "lifetime_blocked") {
+        return {
+            ok: false,
+            status: 400,
+            error: "Founding Lifetime is a one-time license with no recurring billing period to cancel at period end.",
+        };
+    }
+    if (r.result_status === "grace_blocked") {
+        return {
+            ok: false,
+            status: 400,
+            error: "Your billing period has already ended. Choose immediate cancellation to end grace access now.",
+        };
+    }
+    if (r.result_status !== "ok") {
+        return {
+            ok: false,
+            status: 400,
+            error: "Invalid cancellation request.",
+        };
+    }
+
+    for (const key of r.affected_keys ?? []) {
+        if (key) invalidateLicenseCache(key);
+    }
+
+    const resolvedPlan = normalizePlanId(r.plan ?? "free");
+    return {
+        ok: true,
+        alreadyCancelled: Boolean(r.already_changed),
+        mode: params.mode,
+        plan: resolvedPlan,
+        tier: resolvePlanTier(resolvedPlan),
+        affectedCount: typeof r.affected_count === "number" ? r.affected_count : 0,
+        expiresAt: params.mode === "immediate" ? null : (r.expires_at ?? null),
+        cancelAtPeriodEnd: params.mode === "period_end",
+        cancelledAt: r.cancelled_at ?? new Date().toISOString(),
+    };
+}
+
+export type ResumeSubscriptionOutcome =
+    | {
+          ok: true;
+          alreadyActive: boolean;
+          plan: ProPlanId;
+          tier: PlanTier;
+          affectedCount: number;
+          expiresAt: string | null;
+      }
+    | { ok: false; status: number; error: string };
+
+/**
+ * Atomically reverses a pending period-end cancellation across all active owned
+ * and verified email-reserved licenses for an owner.
+ */
+export async function resumeSubscriptionForUser(params: {
+    userId: string;
+    userEmail?: string | null;
+    emailVerified?: boolean | null;
+}): Promise<ResumeSubscriptionOutcome> {
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+        return {
+            ok: false,
+            status: 503,
+            error: "Subscription database is not configured on this server.",
+        };
+    }
+
+    const { data, error } = await supabase.rpc("resume_user_subscription", {
+        p_user_id: params.userId,
+        p_user_email: normalizeEmail(params.userEmail),
+        p_email_verified: params.emailVerified === true,
+    });
+
+    if (error) {
+        if (error.code === "PGRST202" || error.code === "42883") {
+            return {
+                ok: false,
+                status: 503,
+                error: "Subscription cancellation schema is missing. Apply migration 0012_subscription_cancellation.sql.",
+            };
+        }
+        console.error(
+            "[billmint:pro-license] resume_user_subscription rpc failed:",
+            error.message
+        );
+        return {
+            ok: false,
+            status: 500,
+            error: "Could not resume your subscription right now.",
+        };
+    }
+
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row || typeof row !== "object") {
+        return {
+            ok: false,
+            status: 500,
+            error: "Unexpected resume response from database.",
+        };
+    }
+
+    const r = row as {
+        result_status?: string;
+        already_changed?: boolean;
+        plan?: string | null;
+        expires_at?: string | null;
+        affected_count?: number;
+        affected_keys?: string[] | null;
+    };
+
+    if (r.result_status === "not_found") {
+        return {
+            ok: false,
+            status: 404,
+            error: "No active subscription found to resume. You can start a new plan anytime from Pricing.",
+        };
+    }
+    if (r.result_status !== "ok") {
+        return {
+            ok: false,
+            status: 500,
+            error: "Could not resume your subscription right now.",
+        };
+    }
+
+    for (const key of r.affected_keys ?? []) {
+        if (key) invalidateLicenseCache(key);
+    }
+
+    const resolvedPlan = normalizePlanId(r.plan ?? "free");
+    return {
+        ok: true,
+        alreadyActive: Boolean(r.already_changed),
+        plan: resolvedPlan,
+        tier: resolvePlanTier(resolvedPlan),
+        affectedCount: typeof r.affected_count === "number" ? r.affected_count : 0,
+        expiresAt: r.expires_at ?? null,
     };
 }

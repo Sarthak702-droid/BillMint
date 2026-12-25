@@ -4,23 +4,38 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import {
     ArrowLeft,
+    CalendarClock,
     Check,
     Crown,
     KeyRound,
+    Loader2,
     Lock,
+    RotateCcw,
     ShieldCheck,
+    XCircle,
     Zap,
 } from "lucide-react";
 
 import { Link } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
+import { toast } from "@/components/ui/use-toast";
 import { useEntitlement } from "@/hooks/useEntitlement";
-import { formatPlanLabel, formatTierLabel, type ProPlanId } from "@/lib/proStore";
+import {
+    formatPlanLabel,
+    formatTierLabel,
+    resumeSubscription,
+    type CancellationMode,
+    type ProPlanId,
+} from "@/lib/proStore";
 import type { BillingCycle as OfferBillingCycle } from "@/lib/pricing";
 import { buildExpiryBannerCopy } from "@/lib/subscription";
 
 const ProModal = dynamic(
     () => import("@/app/components/modals/pro/ProModal"),
+    { ssr: false }
+);
+const CancelSubscriptionDialog = dynamic(
+    () => import("@/app/components/modals/pro/CancelSubscriptionDialog"),
     { ssr: false }
 );
 
@@ -68,6 +83,8 @@ function formatDate(iso: string | null): string {
 export default function PricingClient() {
     const {
         authenticated,
+        boundUserId,
+        source,
         tier,
         plan,
         isPro,
@@ -78,7 +95,9 @@ export default function PricingClient() {
         daysRemaining,
         graceDaysRemaining,
         isLifetime,
+        isReadOnlyGrace,
         subscriptionState,
+        cancelAtPeriodEnd,
         portalRole,
         isTeamMember,
         canManageBilling,
@@ -92,6 +111,13 @@ export default function PricingClient() {
     const [selectedTab, setSelectedTab] = useState<"checkout" | "waitlist" | "activate">(
         "checkout"
     );
+    const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+    const [cancelInitialMode, setCancelInitialMode] = useState<CancellationMode>("period_end");
+    const [resuming, setResuming] = useState(false);
+
+    useEffect(() => {
+        setCancelDialogOpen(false);
+    }, [boundUserId]);
 
     const openCheckout = (targetPlan: ProPlanId, billingCycle: OfferBillingCycle) => {
         setSelectedPlan(targetPlan);
@@ -112,6 +138,30 @@ export default function PricingClient() {
         setSelectedCycle("one_time");
         setSelectedTab("activate");
         setModalOpen(true);
+    };
+
+    const handleResumeSubscription = async () => {
+        if (resuming) return;
+        setResuming(true);
+        try {
+            const res = await resumeSubscription({ expectedUserId: boundUserId });
+            if (!res.ok) {
+                toast({
+                    variant: "destructive",
+                    title: "Could not resume subscription",
+                    description: res.error ?? "Please try again shortly.",
+                });
+                return;
+            }
+            toast({
+                title: "Subscription resumed",
+                description: res.syncFailed
+                    ? "Your change was saved, but refreshing plan status failed. Please refresh the page."
+                    : `Your ${formatPlanLabel(plan)} plan stays active with cancellation removed.`,
+            });
+        } finally {
+            setResuming(false);
+        }
     };
 
     useEffect(() => {
@@ -212,14 +262,18 @@ export default function PricingClient() {
               daysRemaining,
               graceDaysRemaining,
               portalRole: "admin",
+              cancelAtPeriodEnd,
+              expiresAt,
           })
         : null;
 
     const currentPlanFeatures = isAgency ? AGENCY_FEATURES : PRO_FEATURES;
     const isUrgent =
-        subscriptionState === "expiring_soon" ||
-        subscriptionState === "grace" ||
-        subscriptionState === "expired";
+        !cancelAtPeriodEnd &&
+        (subscriptionState === "expiring_soon" ||
+            subscriptionState === "grace" ||
+            subscriptionState === "expired");
+    const canManageDbSubscription = isPro && authenticated && source === "db" && canManageBilling;
 
     return (
         <main className="min-h-[calc(100dvh-8rem)] bg-background">
@@ -243,16 +297,34 @@ export default function PricingClient() {
                     )}
                 </div>
 
-                {/* PAID SUBSCRIBER VIEW: Hide generic pricing sales page! Show clean subscription card + Zomato expiry warning if expiring */}
+                {/* PAID SUBSCRIBER VIEW: Hide generic pricing sales page! Show clean subscription card + expiry/cancel notice */}
                 {isPro && !showAllPlans ? (
                     <div className="mx-auto mt-10 max-w-3xl space-y-6">
                         <div className="text-center">
-                            <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-emerald-200 bg-emerald-50/90 px-4 py-1.5 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">
-                                <Crown className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                            <div
+                                className={`inline-flex flex-wrap items-center justify-center gap-2 rounded-full border px-4 py-1.5 text-sm ${
+                                    cancelAtPeriodEnd
+                                        ? "border-amber-300 bg-amber-50/90 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                                        : "border-emerald-200 bg-emerald-50/90 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
+                                }`}
+                            >
+                                {cancelAtPeriodEnd ? (
+                                    <CalendarClock className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+                                ) : (
+                                    <Crown className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                                )}
                                 <span className="font-semibold">
-                                    {formatTierLabel(tier)} Active
+                                    {cancelAtPeriodEnd
+                                        ? `${formatTierLabel(tier)} Cancels on ${formatDate(expiresAt)}`
+                                        : `${formatTierLabel(tier)} Active`}
                                 </span>
-                                <span className="text-emerald-700 dark:text-emerald-300">
+                                <span
+                                    className={
+                                        cancelAtPeriodEnd
+                                            ? "text-amber-700 dark:text-amber-300"
+                                            : "text-emerald-700 dark:text-emerald-300"
+                                    }
+                                >
                                     ({formatPlanLabel(plan)})
                                 </span>
                             </div>
@@ -260,8 +332,9 @@ export default function PricingClient() {
                                 Your {formatTierLabel(tier)} Subscription
                             </h1>
                             <p className="mt-2 text-sm text-muted-foreground">
-                                Everything in your {formatTierLabel(tier)} workspace is active.
-                                Manage renewals, license keys, and settings from here or the Admin Console.
+                                {cancelAtPeriodEnd
+                                    ? "Your access remains active until the end of the current period. Resume anytime before expiry."
+                                    : `Everything in your ${formatTierLabel(tier)} workspace is active. Manage renewals, cancellation, and settings from here or the Admin Console.`}
                             </p>
                         </div>
 
@@ -282,44 +355,74 @@ export default function PricingClient() {
                                             {expiryCopy.subtext}
                                         </p>
                                     </div>
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        className={
-                                            expiryCopy.severity === "amber"
-                                                ? "bg-slate-950 text-white hover:bg-slate-800"
-                                                : "bg-white text-[#E23744] hover:bg-red-50"
-                                        }
-                                        onClick={() =>
-                                            openCheckout(
-                                                plan === "agency"
-                                                    ? "agency"
-                                                    : plan === "pro_monthly"
-                                                      ? "pro_monthly"
-                                                      : "pro_yearly",
-                                                plan === "pro_monthly"
-                                                    ? "monthly"
-                                                    : "yearly"
-                                            )
-                                        }
-                                    >
-                                        <Zap className="mr-1.5 h-3.5 w-3.5" />
-                                        Recharge Now
-                                    </Button>
+                                    {expiryCopy.ctaAction === "resume" ? (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            disabled={resuming}
+                                            className="bg-slate-950 text-white hover:bg-slate-800"
+                                            onClick={() => void handleResumeSubscription()}
+                                        >
+                                            {resuming ? (
+                                                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                            ) : (
+                                                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                                            )}
+                                            Resume Plan
+                                        </Button>
+                                    ) : (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            className={
+                                                expiryCopy.severity === "amber"
+                                                    ? "bg-slate-950 text-white hover:bg-slate-800"
+                                                    : "bg-white text-[#E23744] hover:bg-red-50"
+                                            }
+                                            onClick={() =>
+                                                openCheckout(
+                                                    plan === "agency"
+                                                        ? "agency"
+                                                        : plan === "pro_monthly"
+                                                          ? "pro_monthly"
+                                                          : "pro_yearly",
+                                                    plan === "pro_monthly"
+                                                        ? "monthly"
+                                                        : "yearly"
+                                                )
+                                            }
+                                        >
+                                            <Zap className="mr-1.5 h-3.5 w-3.5" />
+                                            Recharge Now
+                                        </Button>
+                                    )}
                                 </div>
                             </div>
                         )}
 
-                        <section className="rounded-2xl border-2 border-emerald-600/60 bg-card p-7 shadow-card dark:border-emerald-500/50">
+                        <section
+                            className={`rounded-2xl border-2 bg-card p-7 shadow-card ${
+                                cancelAtPeriodEnd
+                                    ? "border-amber-500/70"
+                                    : "border-emerald-600/60 dark:border-emerald-500/50"
+                            }`}
+                        >
                             <div className="grid gap-4 border-b border-border pb-5 sm:grid-cols-3">
                                 <div>
                                     <p className="text-xs text-muted-foreground">Current Plan</p>
                                     <p className="mt-1 text-base font-semibold text-foreground">
                                         {formatPlanLabel(plan)}
                                     </p>
+                                    {cancelAtPeriodEnd && (
+                                        <p className="mt-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                                            Scheduled to cancel
+                                        </p>
+                                    )}
                                 </div>
                                 <div>
-                                    <p className="text-xs text-muted-foreground">Validity</p>
+                                    <p className="text-xs text-muted-foreground">
+                                        {cancelAtPeriodEnd ? "Access Ends" : "Validity"}
+                                    </p>
                                     <p className="mt-1 text-base font-semibold text-foreground">
                                         {isLifetime
                                             ? "Lifetime Access"
@@ -363,26 +466,42 @@ export default function PricingClient() {
                             </div>
 
                             <div className="mt-7 flex flex-wrap items-center gap-3">
-                                {!isLifetime && (
+                                {cancelAtPeriodEnd && canManageDbSubscription ? (
                                     <Button
                                         type="button"
-                                        variant={isUrgent ? "destructive" : "brand"}
-                                        onClick={() =>
-                                            openCheckout(
-                                                plan === "agency"
-                                                    ? "agency"
-                                                    : plan === "pro_monthly"
-                                                      ? "pro_monthly"
-                                                      : "pro_yearly",
-                                                plan === "pro_monthly"
-                                                    ? "monthly"
-                                                    : "yearly"
-                                            )
-                                        }
+                                        variant="brand"
+                                        disabled={resuming}
+                                        onClick={() => void handleResumeSubscription()}
                                     >
-                                        <Zap className="mr-1.5 h-4 w-4" />
-                                        {isUrgent ? "Recharge Plan Now" : "Renew / Extend Plan"}
+                                        {resuming ? (
+                                            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                                        ) : (
+                                            <RotateCcw className="mr-1.5 h-4 w-4" />
+                                        )}
+                                        Resume Subscription
                                     </Button>
+                                ) : (
+                                    !isLifetime && (
+                                        <Button
+                                            type="button"
+                                            variant={isUrgent ? "destructive" : "brand"}
+                                            onClick={() =>
+                                                openCheckout(
+                                                    plan === "agency"
+                                                        ? "agency"
+                                                        : plan === "pro_monthly"
+                                                          ? "pro_monthly"
+                                                          : "pro_yearly",
+                                                    plan === "pro_monthly"
+                                                        ? "monthly"
+                                                        : "yearly"
+                                                )
+                                            }
+                                        >
+                                            <Zap className="mr-1.5 h-4 w-4" />
+                                            {isUrgent ? "Recharge Plan Now" : "Renew / Extend Plan"}
+                                        </Button>
+                                    )
                                 )}
 
                                 <Button
@@ -397,6 +516,28 @@ export default function PricingClient() {
                                 <Button asChild variant="outline">
                                     <Link href="/admin">Admin Console</Link>
                                 </Button>
+
+                                {canManageDbSubscription && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        data-testid="pricing-cancel-subscription"
+                                        onClick={() => {
+                                            setCancelInitialMode(
+                                                cancelAtPeriodEnd || isLifetime || isReadOnlyGrace
+                                                    ? "immediate"
+                                                    : "period_end"
+                                            );
+                                            setCancelDialogOpen(true);
+                                        }}
+                                        className="ml-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    >
+                                        <XCircle className="mr-1.5 h-4 w-4" />
+                                        {cancelAtPeriodEnd
+                                            ? "End Access Immediately"
+                                            : "Cancel Subscription"}
+                                    </Button>
+                                )}
                             </div>
                         </section>
 
@@ -714,6 +855,22 @@ export default function PricingClient() {
                 defaultBillingCycle={selectedCycle}
                 defaultTab={selectedTab}
             />
+
+            {canManageDbSubscription && (
+                <CancelSubscriptionDialog
+                    key={boundUserId ?? "none"}
+                    open={cancelDialogOpen}
+                    onOpenChange={setCancelDialogOpen}
+                    plan={plan}
+                    tier={tier}
+                    expiresAt={expiresAt}
+                    isLifetime={isLifetime}
+                    isReadOnlyGrace={isReadOnlyGrace}
+                    cancelAtPeriodEnd={cancelAtPeriodEnd}
+                    expectedUserId={boundUserId}
+                    initialMode={cancelInitialMode}
+                />
+            )}
         </main>
     );
 }

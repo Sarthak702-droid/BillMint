@@ -18,10 +18,12 @@ import {
     Loader2,
     Lock,
     Repeat,
+    RotateCcw,
     Save,
     Settings,
     ShieldCheck,
     Users,
+    XCircle,
     Zap,
 } from "lucide-react";
 
@@ -45,6 +47,8 @@ import { formatInrFromPaise } from "@/lib/pricing";
 import {
     formatPlanLabel,
     formatTierLabel,
+    resumeSubscription,
+    type CancellationMode,
     type PlanTier,
     type ProPlanId,
 } from "@/lib/proStore";
@@ -52,6 +56,10 @@ import { buildExpiryBannerCopy, type SubscriptionState } from "@/lib/subscriptio
 
 const ProModal = dynamic(
     () => import("@/app/components/modals/pro/ProModal"),
+    { ssr: false }
+);
+const CancelSubscriptionDialog = dynamic(
+    () => import("@/app/components/modals/pro/CancelSubscriptionDialog"),
     { ssr: false }
 );
 const TeamModal = dynamic(
@@ -91,6 +99,7 @@ type AdminOverviewDto = {
     subscription: {
         plan: ProPlanId;
         tier: PlanTier;
+        source?: "env" | "db" | "none";
         licenseKeyMasked: string | null;
         boundEmail: string | null;
         expiresAt: string | null;
@@ -100,6 +109,9 @@ type AdminOverviewDto = {
         isLifetime: boolean;
         subscriptionState: SubscriptionState;
         isReadOnlyGrace: boolean;
+        cancelAtPeriodEnd?: boolean;
+        cancelledAt?: string | null;
+        cancelReason?: string | null;
     };
     settings: WorkspaceSettingsDto;
     settingsPersisted: boolean;
@@ -157,6 +169,7 @@ function AdminDashboardInner() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [savingSettings, setSavingSettings] = useState(false);
+    const [resuming, setResuming] = useState(false);
     const loadSeqRef = useRef(0);
 
     const [settingsForm, setSettingsForm] = useState<WorkspaceSettingsDto>({
@@ -173,6 +186,12 @@ function AdminDashboardInner() {
 
     const [proModalOpen, setProModalOpen] = useState(false);
     const [proModalTab, setProModalTab] = useState<"checkout" | "activate">("checkout");
+    const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+    const [cancelInitialMode, setCancelInitialMode] = useState<CancellationMode>("period_end");
+
+    useEffect(() => {
+        setCancelDialogOpen(false);
+    }, [boundUserId]);
     const [teamModalOpen, setTeamModalOpen] = useState(false);
     const [brandsModalOpen, setBrandsModalOpen] = useState(false);
     const [supportModalOpen, setSupportModalOpen] = useState(false);
@@ -222,6 +241,31 @@ function AdminDashboardInner() {
         }
         void loadOverview();
     }, [authenticated, boundUserId, entLoading, portalRole, isTeamMember, loadOverview]);
+
+    const handleResumeSubscription = async (ownerId: string) => {
+        if (resuming) return;
+        setResuming(true);
+        try {
+            const res = await resumeSubscription({ expectedUserId: ownerId });
+            if (!res.ok) {
+                toast({
+                    variant: "destructive",
+                    title: "Could not resume subscription",
+                    description: res.error ?? "Please try again shortly.",
+                });
+                return;
+            }
+            toast({
+                title: "Subscription resumed",
+                description: res.syncFailed
+                    ? "Your change was saved, but refreshing plan status failed. Please refresh the page."
+                    : "Your cancellation has been reversed and your plan remains active.",
+            });
+            void loadOverview();
+        } finally {
+            setResuming(false);
+        }
+    };
 
     const handleSaveSettings = async () => {
         setSavingSettings(true);
@@ -345,7 +389,9 @@ function AdminDashboardInner() {
     const activePlan = subscription.plan ?? entPlan;
     const isAgency = activeTier === "agency";
     const isPro = activeTier === "pro" || activeTier === "agency";
+    const cancelAtPeriodEnd = Boolean(subscription.cancelAtPeriodEnd);
     const ownerUserId = overview.admin.id || boundUserId || "";
+    const canCancelDbSubscription = isPro && (subscription.source ?? "db") === "db";
 
     const expiryCopy = buildExpiryBannerCopy({
         subscriptionState: subscription.subscriptionState,
@@ -353,6 +399,8 @@ function AdminDashboardInner() {
         daysRemaining: subscription.daysRemaining,
         graceDaysRemaining: subscription.graceDaysRemaining,
         portalRole: "admin",
+        cancelAtPeriodEnd,
+        expiresAt: subscription.expiresAt,
     });
 
     return (
@@ -376,9 +424,17 @@ function AdminDashboardInner() {
                                       ? "Pro Admin Console"
                                       : "Workspace Admin Console"}
                             </h1>
-                            <Badge className="bg-emerald-600 text-white hover:bg-emerald-700">
+                            <Badge
+                                className={
+                                    cancelAtPeriodEnd
+                                        ? "bg-amber-600 text-white hover:bg-amber-700"
+                                        : "bg-emerald-600 text-white hover:bg-emerald-700"
+                                }
+                            >
                                 <Crown className="mr-1 h-3 w-3" />
-                                {formatTierLabel(activeTier)}
+                                {cancelAtPeriodEnd
+                                    ? `${formatTierLabel(activeTier)} · Cancelling`
+                                    : formatTierLabel(activeTier)}
                             </Badge>
                         </div>
                         <p className="mt-1 text-sm text-muted-foreground">
@@ -399,28 +455,69 @@ function AdminDashboardInner() {
                             <KeyRound className="mr-1.5 h-3.5 w-3.5" />
                             License Key
                         </Button>
-                        <Button
-                            type="button"
-                            variant={
-                                subscription.subscriptionState === "grace" ||
-                                subscription.subscriptionState === "expired" ||
-                                subscription.subscriptionState === "expiring_soon"
-                                    ? "destructive"
-                                    : "brand"
-                            }
-                            size="sm"
-                            onClick={() => {
-                                setProModalTab("checkout");
-                                setProModalOpen(true);
-                            }}
-                        >
-                            <Zap className="mr-1.5 h-3.5 w-3.5" />
-                            {isPro ? "Renew / Manage Plan" : "Upgrade Plan"}
-                        </Button>
+
+                        {cancelAtPeriodEnd && canCancelDbSubscription ? (
+                            <Button
+                                type="button"
+                                variant="brand"
+                                size="sm"
+                                disabled={resuming}
+                                onClick={() => void handleResumeSubscription(ownerUserId)}
+                            >
+                                {resuming ? (
+                                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                    <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                                )}
+                                Resume Plan
+                            </Button>
+                        ) : (
+                            <Button
+                                type="button"
+                                variant={
+                                    subscription.subscriptionState === "grace" ||
+                                    subscription.subscriptionState === "expired" ||
+                                    subscription.subscriptionState === "expiring_soon"
+                                        ? "destructive"
+                                        : "brand"
+                                }
+                                size="sm"
+                                onClick={() => {
+                                    setProModalTab("checkout");
+                                    setProModalOpen(true);
+                                }}
+                            >
+                                <Zap className="mr-1.5 h-3.5 w-3.5" />
+                                {isPro ? "Renew / Manage Plan" : "Upgrade Plan"}
+                            </Button>
+                        )}
+
+                        {canCancelDbSubscription && (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                data-testid="admin-cancel-subscription"
+                                onClick={() => {
+                                    setCancelInitialMode(
+                                        cancelAtPeriodEnd ||
+                                            subscription.isLifetime ||
+                                            subscription.isReadOnlyGrace
+                                            ? "immediate"
+                                            : "period_end"
+                                    );
+                                    setCancelDialogOpen(true);
+                                }}
+                                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            >
+                                <XCircle className="mr-1.5 h-3.5 w-3.5" />
+                                {cancelAtPeriodEnd ? "End Now" : "Cancel Plan"}
+                            </Button>
+                        )}
                     </div>
                 </div>
 
-                {/* Inline Expiry Notice inside Admin Console */}
+                {/* Inline Expiry / Cancellation Notice inside Admin Console */}
                 {expiryCopy && (
                     <div
                         className={`rounded-2xl border p-4 text-white ${
@@ -434,21 +531,38 @@ function AdminDashboardInner() {
                                 <p className="text-sm font-bold">{expiryCopy.headline}</p>
                                 <p className="mt-0.5 text-xs opacity-90">{expiryCopy.subtext}</p>
                             </div>
-                            <Button
-                                type="button"
-                                size="sm"
-                                className={
-                                    expiryCopy.severity === "amber"
-                                        ? "bg-slate-950 text-white hover:bg-slate-800"
-                                        : "bg-white text-[#E23744] hover:bg-red-50"
-                                }
-                                onClick={() => {
-                                    setProModalTab("checkout");
-                                    setProModalOpen(true);
-                                }}
-                            >
-                                Recharge Now
-                            </Button>
+                            {expiryCopy.ctaAction === "resume" ? (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={resuming}
+                                    className="bg-slate-950 text-white hover:bg-slate-800"
+                                    onClick={() => void handleResumeSubscription(ownerUserId)}
+                                >
+                                    {resuming ? (
+                                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                        <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                                    )}
+                                    Resume Plan
+                                </Button>
+                            ) : (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    className={
+                                        expiryCopy.severity === "amber"
+                                            ? "bg-slate-950 text-white hover:bg-slate-800"
+                                            : "bg-white text-[#E23744] hover:bg-red-50"
+                                    }
+                                    onClick={() => {
+                                        setProModalTab("checkout");
+                                        setProModalOpen(true);
+                                    }}
+                                >
+                                    Recharge Now
+                                </Button>
+                            )}
                         </div>
                     </div>
                 )}
@@ -471,14 +585,22 @@ function AdminDashboardInner() {
                         <p className="text-xs font-medium text-muted-foreground">
                             Subscription Status
                         </p>
-                        <p className="mt-1.5 text-xl font-bold capitalize text-foreground">
-                            {subscription.subscriptionState.replace("_", " ")}
+                        <p
+                            className={`mt-1.5 text-xl font-bold capitalize ${
+                                cancelAtPeriodEnd
+                                    ? "text-amber-700 dark:text-amber-400"
+                                    : "text-foreground"
+                            }`}
+                        >
+                            {cancelAtPeriodEnd
+                                ? "Cancelling"
+                                : subscription.subscriptionState.replace("_", " ")}
                         </p>
                         <p className="mt-1 text-xs text-muted-foreground">
                             {subscription.isLifetime
                                 ? "Lifetime validity"
                                 : subscription.expiresAt
-                                  ? `Valid until ${formatDateLabel(subscription.expiresAt)}`
+                                  ? `${cancelAtPeriodEnd ? "Ends" : "Valid until"} ${formatDateLabel(subscription.expiresAt)}`
                                   : "Free tier — no expiry"}
                         </p>
                     </div>
@@ -907,6 +1029,26 @@ function AdminDashboardInner() {
                 }
                 defaultTab={proModalTab}
             />
+
+            {canCancelDbSubscription && (
+                <CancelSubscriptionDialog
+                    key={ownerUserId ?? "none"}
+                    open={cancelDialogOpen}
+                    onOpenChange={setCancelDialogOpen}
+                    plan={activePlan}
+                    tier={activeTier}
+                    expiresAt={subscription.expiresAt}
+                    isLifetime={subscription.isLifetime}
+                    isReadOnlyGrace={subscription.isReadOnlyGrace}
+                    cancelAtPeriodEnd={cancelAtPeriodEnd}
+                    expectedUserId={ownerUserId}
+                    initialMode={cancelInitialMode}
+                    onCompleted={() => {
+                        void loadOverview();
+                    }}
+                />
+            )}
+
             {isAgency && ownerUserId && (
                 <>
                     <TeamModal
