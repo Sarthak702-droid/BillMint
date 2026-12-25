@@ -15,6 +15,7 @@ import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
 import { requirePlanTier } from "@/lib/server/requirePlan";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import { parseJsonBody } from "@/lib/server/validateRequest";
+import { getWorkspaceSettings } from "@/lib/server/workspaceSettingsStore";
 import {
     buildConsolidatedGstCsv,
     buildInvoiceRegisterCsv,
@@ -92,7 +93,7 @@ export async function POST(req: NextRequest) {
         );
     }
 
-    const gate = await requirePlanTier(req, "agency", { requireAuth: true });
+    const gate = await requirePlanTier(req, "agency", { requireAuth: true, allowGrace: true, requiredFeature: "bulk_ca_pack", requiredPermission: "export_ca_pack" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -122,9 +123,33 @@ export async function POST(req: NextRequest) {
         parsed.data;
     const locale = resolveLocale(rawLocale ?? req.nextUrl.searchParams.get("locale"));
 
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    if (gate.entitlement.portalRole === "user") {
+        const ws = await getWorkspaceSettings(workspaceOwnerId);
+        if (ws.lookupError) {
+            return NextResponse.json(
+                {
+                    ok: false,
+                    error: "Could not verify workspace export permissions right now. Please retry.",
+                },
+                { status: 503, headers: { "Cache-Control": "no-store" } }
+            );
+        }
+        if (!ws.settings.allowUserExports) {
+            return NextResponse.json(
+                {
+                    ok: false,
+                    code: "EXPORTS_DISABLED_BY_ADMIN",
+                    error: "Bulk CA Pack exports are currently disabled for Team Users by your Workspace Admin.",
+                },
+                { status: 403, headers: { "Cache-Control": "no-store" } }
+            );
+        }
+    }
+
     // Load saved brands best-effort so GSTIN/name matching resolves cleanly.
     let savedBrands: BrandProfile[] = [];
-    const brandsRes = await listBrandsForUser(userId);
+    const brandsRes = await listBrandsForUser(workspaceOwnerId);
     if (brandsRes.ok) {
         savedBrands = brandsRes.brands;
     }
@@ -145,7 +170,7 @@ export async function POST(req: NextRequest) {
             let query = supabase
                 .from("cloud_invoices")
                 .select("id, invoice_data")
-                .eq("user_id", userId)
+                .eq("user_id", workspaceOwnerId)
                 .is("deleted_at", null)
                 .order("id", { ascending: true })
                 .limit(MAX_CLOUD_INVOICE_FETCH);

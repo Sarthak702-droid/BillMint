@@ -29,7 +29,7 @@ export async function PATCH(
         );
     }
 
-    const gate = await requirePlanTier(req, "agency", { requireAuth: true });
+    const gate = await requirePlanTier(req, "agency", { requireAuth: true, requiredFeature: "multi_brand", requiredPermission: "manage_brands" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -56,7 +56,8 @@ export async function PATCH(
     if (!parsed.ok) return parsed.response;
 
     const { id } = await context.params;
-    const res = await updateBrandForUser(userId, id, parsed.data);
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const res = await updateBrandForUser(workspaceOwnerId, id, parsed.data);
     if (!res.ok) {
         const status = res.notFound
             ? 404
@@ -93,7 +94,7 @@ export async function DELETE(
         );
     }
 
-    const gate = await requirePlanTier(req, "agency", { requireAuth: true });
+    const gate = await requirePlanTier(req, "agency", { requireAuth: true, requiredFeature: "multi_brand", requiredPermission: "manage_brands" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -113,7 +114,8 @@ export async function DELETE(
     }
 
     const { id } = await context.params;
-    const res = await deleteBrandForUser(userId, id);
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const res = await deleteBrandForUser(workspaceOwnerId, id);
     if (!res.ok) {
         const status = res.notFound
             ? 404

@@ -10,6 +10,11 @@ import {
     resolvePlanTier,
 } from "@/lib/plans";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
+import {
+    computeSubscriptionLifecycle,
+    type SubscriptionLifecycle,
+    type SubscriptionState,
+} from "@/lib/subscription";
 
 export type LicenseOwnerContext = {
     userId?: string | null;
@@ -23,6 +28,11 @@ export type VerifyProLicenseOptions = {
      * must be atomically persisted with that user's BetterAuth `user_id`.
      */
     bindIfUnbound?: boolean;
+    /**
+     * When true, licenses in the 7-day post-expiry read-only grace window are
+     * still recognized as valid for read/export operations.
+     */
+    allowGrace?: boolean;
 };
 
 export type ProLicenseVerification = {
@@ -32,6 +42,13 @@ export type ProLicenseVerification = {
     source?: "env" | "db";
     boundToUser?: boolean;
     boundEmail?: string | null;
+    expiresAt?: string | null;
+    gracePeriodEndsAt?: string | null;
+    daysRemaining?: number | null;
+    graceDaysRemaining?: number | null;
+    isLifetime?: boolean;
+    subscriptionState?: SubscriptionState;
+    isReadOnlyGrace?: boolean;
     conflict?: boolean;
     lookupError?: boolean;
     error?: string;
@@ -43,6 +60,14 @@ export type UserEntitlement = {
     licenseKey: string | null;
     boundEmail: string | null;
     source: "db" | "none";
+    expiresAt: string | null;
+    gracePeriodEndsAt: string | null;
+    daysRemaining: number | null;
+    graceDaysRemaining: number | null;
+    isLifetime: boolean;
+    subscriptionState: SubscriptionState;
+    isReadOnlyGrace: boolean;
+    expiredPlan?: ProPlanId | null;
     lookupError?: boolean;
 };
 
@@ -208,12 +233,91 @@ async function fetchDbLicenseByKey(
     return { ok: true, record };
 }
 
-function isRecordActive(record: DbLicenseRecord): boolean {
-    if (record.status !== "active") return false;
-    if (record.expiresAt && new Date(record.expiresAt).getTime() <= Date.now()) {
-        return false;
+function getRecordLifecycle(
+    record: DbLicenseRecord,
+    nowMs?: number
+): SubscriptionLifecycle {
+    return computeSubscriptionLifecycle(record.status, record.expiresAt, nowMs);
+}
+
+function isRecordActive(record: DbLicenseRecord, nowMs?: number): boolean {
+    const lifecycle = getRecordLifecycle(record, nowMs);
+    return lifecycle.allowsWriteAccess;
+}
+
+function isRecordReadable(record: DbLicenseRecord, nowMs?: number): boolean {
+    const lifecycle = getRecordLifecycle(record, nowMs);
+    return lifecycle.allowsReadAccess;
+}
+
+function compareLicenseExpiry(a: DbLicenseRecord, b: DbLicenseRecord): number {
+    // Lifetime (null expiresAt) always wins.
+    if (!a.expiresAt && !b.expiresAt) return 0;
+    if (!a.expiresAt) return 1;
+    if (!b.expiresAt) return -1;
+    const msA = Date.parse(a.expiresAt);
+    const msB = Date.parse(b.expiresAt);
+    if (Number.isNaN(msA) && Number.isNaN(msB)) return 0;
+    if (Number.isNaN(msA)) return -1;
+    if (Number.isNaN(msB)) return 1;
+    return msA - msB;
+}
+
+function pickBestLicense(
+    records: DbLicenseRecord[],
+    nowMs: number
+): { record: DbLicenseRecord; lifecycle: SubscriptionLifecycle } {
+    let best = records[0];
+    let bestLifecycle = getRecordLifecycle(best, nowMs);
+
+    for (let i = 1; i < records.length; i += 1) {
+        const candidate = records[i];
+        const candidateLifecycle = getRecordLifecycle(candidate, nowMs);
+
+        // Prefer fully active (write-allowed) licenses over grace/expired ones.
+        if (candidateLifecycle.allowsWriteAccess && !bestLifecycle.allowsWriteAccess) {
+            best = candidate;
+            bestLifecycle = candidateLifecycle;
+            continue;
+        }
+        if (!candidateLifecycle.allowsWriteAccess && bestLifecycle.allowsWriteAccess) {
+            continue;
+        }
+
+        const bestTier = resolvePlanTier(best.plan);
+        const candidateTier = resolvePlanTier(candidate.plan);
+        if (candidateTier !== bestTier) {
+            if (getHigherTierPlan(best.plan, candidate.plan) === candidate.plan) {
+                best = candidate;
+                bestLifecycle = candidateLifecycle;
+            }
+            continue;
+        }
+
+        // Same tier: founding_lifetime wins over time-bound plans.
+        if (
+            candidate.plan === "founding_lifetime" &&
+            best.plan !== "founding_lifetime"
+        ) {
+            best = candidate;
+            bestLifecycle = candidateLifecycle;
+            continue;
+        }
+        if (
+            best.plan === "founding_lifetime" &&
+            candidate.plan !== "founding_lifetime"
+        ) {
+            continue;
+        }
+
+        // Compare expiry across BOTH same-plan and different-plan candidates (e.g. pro_monthly vs pro_yearly).
+        if (compareLicenseExpiry(candidate, best) > 0) {
+            best = candidate;
+            bestLifecycle = candidateLifecycle;
+        }
     }
-    return true;
+
+    return { record: best, lifecycle: bestLifecycle };
 }
 
 function normalizeEmail(email: string | null | undefined): string | null {
@@ -276,6 +380,18 @@ async function tryBindLicenseToOwner(
     return { ok: true, record: updated };
 }
 
+function lifecycleFields(lifecycle: SubscriptionLifecycle) {
+    return {
+        expiresAt: lifecycle.expiresAt,
+        gracePeriodEndsAt: lifecycle.gracePeriodEndsAt,
+        daysRemaining: lifecycle.daysRemaining,
+        graceDaysRemaining: lifecycle.graceDaysRemaining,
+        isLifetime: lifecycle.isLifetime,
+        subscriptionState: lifecycle.state,
+        isReadOnlyGrace: lifecycle.isReadOnlyGrace,
+    };
+}
+
 /**
  * Validates a BillMint Pro/Agency license key on the server and optionally
  * binds an unbound DB license to the signed-in BetterAuth user.
@@ -290,6 +406,7 @@ export async function verifyProLicenseKey(
 
     const envPlan = matchEnvLicensePlan(supplied);
     if (envPlan) {
+        const life = computeSubscriptionLifecycle("active", null);
         return {
             valid: true,
             plan: envPlan,
@@ -297,6 +414,7 @@ export async function verifyProLicenseKey(
             source: "env",
             boundToUser: Boolean(owner?.userId),
             boundEmail: normalizeEmail(owner?.email),
+            ...lifecycleFields(life),
         };
     }
 
@@ -310,10 +428,28 @@ export async function verifyProLicenseKey(
     }
 
     let record = lookup.record;
-    if (!record || !isRecordActive(record)) {
+    if (!record) {
         return {
             valid: false,
             error: "License key not found, revoked, or expired.",
+        };
+    }
+
+    const initialLifecycle = getRecordLifecycle(record);
+    const allowed = options?.allowGrace
+        ? initialLifecycle.allowsReadAccess
+        : initialLifecycle.allowsWriteAccess;
+
+    if (!allowed) {
+        return {
+            valid: false,
+            subscriptionState: initialLifecycle.state,
+            expiresAt: initialLifecycle.expiresAt,
+            gracePeriodEndsAt: initialLifecycle.gracePeriodEndsAt,
+            error:
+                initialLifecycle.state === "grace"
+                    ? "Your subscription has expired and is in read-only grace mode. Please renew to resume."
+                    : "License key not found, revoked, or expired.",
         };
     }
 
@@ -337,6 +473,7 @@ export async function verifyProLicenseKey(
             source: "db",
             boundToUser: true,
             boundEmail: record.userEmail ?? ownerEmail,
+            ...lifecycleFields(initialLifecycle),
         };
     }
 
@@ -358,7 +495,7 @@ export async function verifyProLicenseKey(
         }
     }
 
-    if (options?.bindIfUnbound && ownerUserId) {
+    if (options?.bindIfUnbound && ownerUserId && initialLifecycle.allowsWriteAccess) {
         const bindResult = await tryBindLicenseToOwner(record, owner ?? {});
         if (bindResult.ok) {
             record = bindResult.record;
@@ -405,6 +542,7 @@ export async function verifyProLicenseKey(
         }
     }
 
+    const finalLifecycle = getRecordLifecycle(record);
     return {
         valid: true,
         plan: record.plan,
@@ -412,11 +550,13 @@ export async function verifyProLicenseKey(
         source: "db",
         boundToUser: Boolean(record.userId && ownerUserId === record.userId),
         boundEmail: record.userEmail ?? record.email ?? null,
+        ...lifecycleFields(finalLifecycle),
     };
 }
 
 /**
- * Resolves the highest active plan entitlement bound to a BetterAuth user.
+ * Resolves the highest active (or 7-day read-only grace) plan entitlement
+ * bound to a BetterAuth user. Correctly breaks ties by lifetime / latest expiry.
  */
 export async function getEntitlementForUser(
     userId: string | null | undefined,
@@ -429,6 +569,14 @@ export async function getEntitlementForUser(
         licenseKey: null,
         boundEmail: null,
         source: "none",
+        expiresAt: null,
+        gracePeriodEndsAt: null,
+        daysRemaining: null,
+        graceDaysRemaining: null,
+        isLifetime: false,
+        subscriptionState: "free",
+        isReadOnlyGrace: false,
+        expiredPlan: null,
     };
 
     const trimmedUserId = userId?.trim();
@@ -456,12 +604,15 @@ export async function getEntitlementForUser(
         return { ...empty, lookupError: true };
     }
 
-    const records = ((data ?? []) as Array<Record<string, unknown>>)
-        .map(mapDbRow)
-        .filter(isRecordActive);
+    // Single consistent clock observation prevents grace-boundary races during selection.
+    const nowMs = Date.now();
+    const allOwned = ((data ?? []) as Array<Record<string, unknown>>).map(mapDbRow);
+    const records = allOwned.filter((r) => isRecordReadable(r, nowMs));
+    const hasWriteEligibleOwned = records.some((r) => isRecordActive(r, nowMs));
 
     const normalizedEmail = normalizeEmail(email);
-    if (records.length === 0 && normalizedEmail && emailVerified === true) {
+    // Do not let an owned grace license block claiming a newly purchased active license by email.
+    if (!hasWriteEligibleOwned && normalizedEmail && emailVerified === true) {
         const escapedEmail = normalizedEmail.replace(/[%_\\]/g, "\\$&");
         const { data: emailRows, error: emailError } = await supabase
             .from("pro_licenses")
@@ -485,14 +636,14 @@ export async function getEntitlementForUser(
                 const candidate = mapDbRow(raw);
                 if (
                     candidate.email === normalizedEmail &&
-                    isRecordActive(candidate)
+                    isRecordActive(candidate, nowMs)
                 ) {
                     const claimed = await tryBindLicenseToOwner(candidate, {
                         userId: trimmedUserId,
                         email: normalizedEmail,
                         emailVerified,
                     });
-                    if (claimed.ok && isRecordActive(claimed.record)) {
+                    if (claimed.ok && isRecordActive(claimed.record, nowMs)) {
                         records.push(claimed.record);
                     }
                 }
@@ -500,20 +651,29 @@ export async function getEntitlementForUser(
         }
     }
 
-    if (records.length === 0) return empty;
-
-    let best = records[0];
-    for (let i = 1; i < records.length; i += 1) {
-        const candidate = records[i];
-        if (getHigherTierPlan(best.plan, candidate.plan) === candidate.plan) {
-            if (
-                resolvePlanTier(candidate.plan) !== resolvePlanTier(best.plan) ||
-                candidate.plan !== best.plan
-            ) {
-                best = candidate;
+    if (records.length === 0) {
+        // Surface the most recently expired paid license state so Admin sees the Zomato-style expired banner.
+        if (allOwned.length > 0) {
+            const latestExpired = [...allOwned].sort((a, b) =>
+                compareLicenseExpiry(b, a)
+            )[0];
+            const expiredLife = getRecordLifecycle(latestExpired, nowMs);
+            if (expiredLife.state === "expired") {
+                return {
+                    ...empty,
+                    expiresAt: expiredLife.expiresAt,
+                    gracePeriodEndsAt: expiredLife.gracePeriodEndsAt,
+                    daysRemaining: 0,
+                    graceDaysRemaining: 0,
+                    subscriptionState: "expired",
+                    expiredPlan: latestExpired.plan,
+                };
             }
         }
+        return empty;
     }
+
+    const { record: best, lifecycle } = pickBestLicense(records, nowMs);
 
     return {
         plan: best.plan,
@@ -521,5 +681,6 @@ export async function getEntitlementForUser(
         licenseKey: best.licenseKey || null,
         boundEmail: best.userEmail ?? best.email ?? normalizedEmail,
         source: "db",
+        ...lifecycleFields(lifecycle),
     };
 }

@@ -8,6 +8,8 @@ import {
 } from "@/lib/server/rateLimit";
 import { resolveRequestEntitlement } from "@/lib/server/requirePlan";
 
+export const runtime = "nodejs";
+
 const ENTITLEMENT_RATE_LIMIT = 60;
 const ENTITLEMENT_RATE_WINDOW_MS = 60_000;
 

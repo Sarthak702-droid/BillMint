@@ -2,7 +2,7 @@
 
 import { Link, usePathname } from "@/i18n/navigation";
 import { useFormContext, useWatch } from "react-hook-form";
-import { Crown, Download } from "lucide-react";
+import { Crown, Download, LogIn, ShieldCheck, UserCheck } from "lucide-react";
 
 // Contexts
 import { useInvoiceContext } from "@/contexts/InvoiceContext";
@@ -25,7 +25,18 @@ const BaseNavbar = () => {
     const isBuilderRoute = pathname === "/";
 
     const { invoicePdfLoading, warmPdfBrowser } = useInvoiceContext();
-    const { isPro, isAgency } = useEntitlement();
+    const {
+        isPro,
+        isAgency,
+        authenticated,
+        portalRole,
+        isTeamMember,
+        subscriptionState,
+    } = useEntitlement();
+
+    const isPaidAdmin = isPro && portalRole === "admin";
+    const isInvitedUser = isTeamMember || portalRole === "user";
+    const showPublicPricingLink = !isInvitedUser && !isPaidAdmin;
 
     // Guard gracefully if rendered outside FormProvider
     const formContext = useFormContext<InvoiceType>();
@@ -84,16 +95,31 @@ const BaseNavbar = () => {
                         >
                             Tools
                         </Link>
-                        <Link
-                            href="/pricing"
-                            className={`inline-flex min-h-9 items-center px-2 py-1.5 text-sm font-medium transition-colors hover:text-foreground ${
-                                pathname?.startsWith("/pricing")
-                                    ? "text-foreground"
-                                    : "text-muted-foreground"
-                            }`}
-                        >
-                            Pricing
-                        </Link>
+                        {showPublicPricingLink && (
+                            <Link
+                                href="/pricing"
+                                className={`inline-flex min-h-9 items-center px-2 py-1.5 text-sm font-medium transition-colors hover:text-foreground ${
+                                    pathname?.startsWith("/pricing")
+                                        ? "text-foreground"
+                                        : "text-muted-foreground"
+                                }`}
+                            >
+                                Pricing
+                            </Link>
+                        )}
+                        {authenticated && portalRole === "admin" && (
+                            <Link
+                                href="/admin"
+                                className={`inline-flex min-h-9 items-center gap-1.5 px-2 py-1.5 text-sm font-medium transition-colors hover:text-foreground ${
+                                    pathname?.startsWith("/admin")
+                                        ? "text-foreground"
+                                        : "text-muted-foreground"
+                                }`}
+                            >
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                                Admin
+                            </Link>
+                        )}
                     </div>
                 </div>
 
@@ -108,6 +134,18 @@ const BaseNavbar = () => {
                     >
                         Invoices
                     </Link>
+                    {authenticated && portalRole === "admin" && (
+                        <Link
+                            href="/admin"
+                            className={`inline-flex min-h-9 items-center rounded-md px-2 py-1 text-xs font-medium transition-colors hover:text-foreground sm:hidden ${
+                                pathname?.startsWith("/admin")
+                                    ? "bg-muted text-foreground"
+                                    : "text-muted-foreground"
+                            }`}
+                        >
+                            Admin
+                        </Link>
+                    )}
 
                     {/* Quiet read-only status indicator (form owns the single toggle) */}
                     {isBuilderRoute && formContext && (
@@ -127,14 +165,37 @@ const BaseNavbar = () => {
                         </span>
                     )}
 
-                    {isPro && (
+                    {/* Invited Team Users never see Pricing/Crown upsells */}
+                    {isInvitedUser && authenticated ? (
+                        <span className="hidden items-center gap-1 rounded-full border border-border bg-muted/70 px-2.5 py-1 text-xs font-medium text-muted-foreground sm:inline-flex">
+                            <UserCheck className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                            Team User
+                        </span>
+                    ) : (
+                        isPro && (
+                            <Link
+                                href="/admin"
+                                aria-label={`Current plan: ${isAgency ? "Agency" : "Pro"}`}
+                                className={`hidden items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors sm:inline-flex ${
+                                    subscriptionState === "grace" ||
+                                    subscriptionState === "expiring_soon"
+                                        ? "border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-800 dark:bg-red-950/60 dark:text-red-300"
+                                        : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
+                                }`}
+                            >
+                                <Crown className="h-3 w-3" />
+                                {isAgency ? "Agency" : "Pro"}
+                            </Link>
+                        )
+                    )}
+
+                    {!authenticated && (
                         <Link
-                            href="/pricing"
-                            aria-label={`Current plan: ${isAgency ? "Agency" : "Pro"}`}
-                            className="hidden items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 sm:inline-flex dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
+                            href="/login"
+                            className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
                         >
-                            <Crown className="h-3 w-3" />
-                            {isAgency ? "Agency" : "Pro"}
+                            <LogIn className="h-3.5 w-3.5" />
+                            Login
                         </Link>
                     )}
 

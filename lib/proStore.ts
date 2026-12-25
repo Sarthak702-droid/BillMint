@@ -18,6 +18,8 @@ import {
 } from "@/lib/plans";
 import { clearLocalAccountDataIfSwitched } from "@/lib/cloudSyncMeta";
 import { readSecure, removeSecure, writeSecure } from "@/lib/secureStore";
+import type { PortalRole, SubscriptionState } from "@/lib/subscription";
+import type { TeamRole } from "@/lib/team";
 
 export {
   AGENCY_KEY_REGEX,
@@ -31,7 +33,15 @@ export {
   PRO_KEY_REGEX,
   resolvePlanTier,
 };
-export type { PlanCapabilities, PlanFeature, PlanTier, ProPlanId };
+export type {
+  PlanCapabilities,
+  PlanFeature,
+  PlanTier,
+  PortalRole,
+  ProPlanId,
+  SubscriptionState,
+  TeamRole,
+};
 
 const PRO_STATE_KEY = "billmint:proState";
 export const PRO_UPDATED_EVENT = "billmint:pro-updated";
@@ -39,6 +49,7 @@ export const PRO_UPDATED_EVENT = "billmint:pro-updated";
 export type ProState = {
   plan: ProPlanId;
   tier?: PlanTier;
+  capabilities?: PlanCapabilities;
   authenticated?: boolean;
   userEmail?: string | null;
   licenseKey?: string;
@@ -50,6 +61,22 @@ export type ProState = {
   waitlistInterests?: string[];
   activatedAt?: number;
   verifiedAt?: number;
+  // Subscription lifecycle & grace window
+  expiresAt?: string | null;
+  gracePeriodEndsAt?: string | null;
+  daysRemaining?: number | null;
+  graceDaysRemaining?: number | null;
+  isLifetime?: boolean;
+  subscriptionState?: SubscriptionState;
+  isReadOnlyGrace?: boolean;
+  expiredPlan?: ProPlanId | null;
+  // Workspace RBAC
+  workspaceOwnerId?: string | null;
+  workspaceRole?: TeamRole;
+  portalRole?: PortalRole;
+  isTeamMember?: boolean;
+  canManageBilling?: boolean;
+  canManageSettings?: boolean;
 };
 
 type VerifyApiResponse = {
@@ -57,10 +84,18 @@ type VerifyApiResponse = {
   valid?: boolean;
   plan?: string;
   tier?: PlanTier;
+  capabilities?: PlanCapabilities;
   boundToUser?: boolean;
   boundEmail?: string | null;
   licenseKeyMasked?: string | null;
   source?: "env" | "db";
+  expiresAt?: string | null;
+  gracePeriodEndsAt?: string | null;
+  daysRemaining?: number | null;
+  graceDaysRemaining?: number | null;
+  isLifetime?: boolean;
+  subscriptionState?: SubscriptionState;
+  isReadOnlyGrace?: boolean;
   error?: string;
 };
 
@@ -74,9 +109,24 @@ type EntitlementApiResponse = {
   } | null;
   plan?: string;
   tier?: PlanTier;
+  capabilities?: PlanCapabilities;
   licenseKeyMasked?: string | null;
   boundEmail?: string | null;
   source?: "env" | "db" | "none";
+  expiresAt?: string | null;
+  gracePeriodEndsAt?: string | null;
+  daysRemaining?: number | null;
+  graceDaysRemaining?: number | null;
+  isLifetime?: boolean;
+  subscriptionState?: SubscriptionState;
+  isReadOnlyGrace?: boolean;
+  expiredPlan?: ProPlanId | null;
+  workspaceOwnerId?: string | null;
+  workspaceRole?: TeamRole;
+  portalRole?: PortalRole;
+  isTeamMember?: boolean;
+  canManageBilling?: boolean;
+  canManageSettings?: boolean;
   degraded?: boolean;
 };
 
@@ -105,8 +155,14 @@ export function deriveTierFromState(state: ProState): PlanTier {
     LICENSE_KEY_REGEX.test(normalizeLicenseKey(state.licenseKey));
   const hasBoundAccountEntitlement =
     Boolean(state.boundUserId) && state.source === "db";
+  const hasInheritedTeamEntitlement =
+    Boolean(state.isTeamMember) && state.source === "db";
 
-  if (!hasLocalKey && !hasBoundAccountEntitlement) {
+  if (
+    !hasLocalKey &&
+    !hasBoundAccountEntitlement &&
+    !hasInheritedTeamEntitlement
+  ) {
     return "free";
   }
 
@@ -211,6 +267,13 @@ export async function activateLicenseKey(
     licenseKeyMasked: data.licenseKeyMasked ?? maskLicenseKey(normalized),
     boundEmail: data.boundEmail ?? existing.boundEmail ?? null,
     source: data.source ?? "db",
+    expiresAt: data.expiresAt ?? null,
+    gracePeriodEndsAt: data.gracePeriodEndsAt ?? null,
+    daysRemaining: data.daysRemaining ?? null,
+    graceDaysRemaining: data.graceDaysRemaining ?? null,
+    isLifetime: Boolean(data.isLifetime),
+    subscriptionState: data.subscriptionState ?? "active",
+    isReadOnlyGrace: Boolean(data.isReadOnlyGrace),
     activatedAt: existing.activatedAt ?? Date.now(),
     verifiedAt: Date.now(),
   };
@@ -229,6 +292,44 @@ export async function activateLicenseKey(
 
 let inflightEntitlementSync: Promise<ProState> | null = null;
 let inflightSyncEpoch = -1;
+
+function resolveNormalizedRoleFields(
+  data: EntitlementApiResponse,
+  fallbackUserId: string | null
+) {
+  const isTeamMember = Boolean(data.isTeamMember);
+  const workspaceRole: TeamRole =
+    data.workspaceRole === "owner" ||
+    data.workspaceRole === "admin" ||
+    data.workspaceRole === "editor" ||
+    data.workspaceRole === "viewer"
+      ? data.workspaceRole
+      : isTeamMember
+        ? "viewer"
+        : "owner";
+  const portalRole: PortalRole =
+    data.portalRole === "user" || data.portalRole === "admin"
+      ? data.portalRole
+      : isTeamMember
+        ? "user"
+        : "admin";
+  const canManageBilling =
+    typeof data.canManageBilling === "boolean"
+      ? data.canManageBilling
+      : portalRole === "admin";
+  const canManageSettings =
+    typeof data.canManageSettings === "boolean"
+      ? data.canManageSettings
+      : portalRole === "admin";
+  return {
+    workspaceOwnerId: data.workspaceOwnerId ?? fallbackUserId,
+    workspaceRole,
+    portalRole,
+    isTeamMember,
+    canManageBilling,
+    canManageSettings,
+  };
+}
 
 async function runEntitlementSyncOnce(): Promise<ProState> {
   const startEpoch = proStateMutationEpoch;
@@ -273,6 +374,7 @@ async function runEntitlementSyncOnce(): Promise<ProState> {
     const authed = Boolean(data.authenticated);
     const authedUserEmail = data.user?.email ?? null;
     const authedUserId = data.user?.id ?? null;
+    const roleFields = resolveNormalizedRoleFields(data, authedUserId);
 
     if (authed && authedUserId) {
       await clearLocalAccountDataIfSwitched(
@@ -282,22 +384,52 @@ async function runEntitlementSyncOnce(): Promise<ProState> {
     }
 
     if (serverTier === "free") {
+      const nextSubState: SubscriptionState =
+        data.subscriptionState === "expired" ? "expired" : "free";
+      const nextExpiredPlan = data.expiredPlan ?? null;
+      const nextCapsJson = JSON.stringify(data.capabilities ?? null);
+      const prevCapsJson = JSON.stringify(latest.capabilities ?? null);
       const needsUpdate =
         latest.plan !== "free" ||
         Boolean(latest.licenseKey) ||
         Boolean(latest.authenticated) !== authed ||
         (latest.userEmail ?? null) !== authedUserEmail ||
-        (latest.boundUserId ?? null) !== authedUserId;
+        (latest.boundUserId ?? null) !== authedUserId ||
+        (latest.subscriptionState ?? "free") !== nextSubState ||
+        (latest.expiredPlan ?? null) !== nextExpiredPlan ||
+        (latest.expiresAt ?? null) !== (data.expiresAt ?? null) ||
+        (latest.gracePeriodEndsAt ?? null) !== (data.gracePeriodEndsAt ?? null) ||
+        (latest.daysRemaining ?? null) !== (data.daysRemaining ?? null) ||
+        (latest.graceDaysRemaining ?? null) !== (data.graceDaysRemaining ?? null) ||
+        Boolean(latest.isLifetime) !== false ||
+        Boolean(latest.isReadOnlyGrace) !== false ||
+        prevCapsJson !== nextCapsJson ||
+        (latest.workspaceOwnerId ?? null) !== (roleFields.workspaceOwnerId ?? null) ||
+        (latest.portalRole ?? "admin") !== roleFields.portalRole ||
+        Boolean(latest.isTeamMember) !== roleFields.isTeamMember ||
+        (latest.workspaceRole ?? "owner") !== roleFields.workspaceRole ||
+        (latest.canManageBilling ?? true) !== roleFields.canManageBilling ||
+        (latest.canManageSettings ?? true) !== roleFields.canManageSettings;
 
       if (needsUpdate) {
         const cleared: ProState = {
           plan: "free",
           tier: "free",
+          capabilities: data.capabilities,
           authenticated: authed,
           userEmail: authedUserEmail,
           boundUserId: authedUserId,
           waitlistEmail: latest.waitlistEmail,
           waitlistInterests: latest.waitlistInterests,
+          expiresAt: data.expiresAt ?? null,
+          gracePeriodEndsAt: data.gracePeriodEndsAt ?? null,
+          daysRemaining: data.daysRemaining ?? null,
+          graceDaysRemaining: data.graceDaysRemaining ?? null,
+          isLifetime: false,
+          subscriptionState: nextSubState,
+          isReadOnlyGrace: false,
+          expiredPlan: nextExpiredPlan,
+          ...roleFields,
         };
         if (
           !cleared.waitlistEmail &&
@@ -318,19 +450,26 @@ async function runEntitlementSyncOnce(): Promise<ProState> {
     const nextEmail = data.boundEmail ?? data.user?.email ?? null;
     const nextMasked =
       data.licenseKeyMasked ??
-      (latest.licenseKey ? maskLicenseKey(latest.licenseKey) : null);
+      (latest.licenseKey && !roleFields.isTeamMember
+        ? maskLicenseKey(latest.licenseKey)
+        : null);
     const nextSource = data.source ?? "db";
 
     const keepLocalKey =
+      !roleFields.isTeamMember &&
       latest.licenseKey &&
       (nextSource === "env" ||
         !latest.boundUserId ||
         latest.boundUserId === nextUserId);
 
+    const nextSubState: SubscriptionState =
+      data.subscriptionState ?? "active";
+
     const nextState: ProState = {
       ...latest,
       plan: serverPlan,
       tier: serverTier,
+      capabilities: data.capabilities,
       authenticated: authed,
       userEmail: authedUserEmail,
       licenseKey: keepLocalKey ? latest.licenseKey : undefined,
@@ -338,6 +477,19 @@ async function runEntitlementSyncOnce(): Promise<ProState> {
       boundUserId: nextUserId,
       boundEmail: nextEmail,
       source: nextSource,
+      expiresAt: data.expiresAt ?? null,
+      gracePeriodEndsAt: data.gracePeriodEndsAt ?? null,
+      daysRemaining:
+        typeof data.daysRemaining === "number" ? data.daysRemaining : null,
+      graceDaysRemaining:
+        typeof data.graceDaysRemaining === "number"
+          ? data.graceDaysRemaining
+          : null,
+      isLifetime: Boolean(data.isLifetime),
+      subscriptionState: nextSubState,
+      isReadOnlyGrace: Boolean(data.isReadOnlyGrace),
+      expiredPlan: null,
+      ...roleFields,
       activatedAt: latest.activatedAt ?? Date.now(),
       verifiedAt: Date.now(),
     };
@@ -345,13 +497,32 @@ async function runEntitlementSyncOnce(): Promise<ProState> {
     const changed =
       latest.plan !== nextState.plan ||
       latest.tier !== nextState.tier ||
+      JSON.stringify(latest.capabilities ?? null) !==
+        JSON.stringify(nextState.capabilities ?? null) ||
       Boolean(latest.authenticated) !== Boolean(nextState.authenticated) ||
       (latest.userEmail ?? null) !== (nextState.userEmail ?? null) ||
       latest.boundUserId !== nextState.boundUserId ||
       latest.boundEmail !== nextState.boundEmail ||
       latest.licenseKeyMasked !== nextState.licenseKeyMasked ||
       latest.source !== nextState.source ||
-      latest.licenseKey !== nextState.licenseKey;
+      latest.licenseKey !== nextState.licenseKey ||
+      (latest.expiresAt ?? null) !== (nextState.expiresAt ?? null) ||
+      (latest.gracePeriodEndsAt ?? null) !==
+        (nextState.gracePeriodEndsAt ?? null) ||
+      (latest.daysRemaining ?? null) !== (nextState.daysRemaining ?? null) ||
+      (latest.graceDaysRemaining ?? null) !==
+        (nextState.graceDaysRemaining ?? null) ||
+      Boolean(latest.isLifetime) !== Boolean(nextState.isLifetime) ||
+      (latest.subscriptionState ?? "free") !==
+        (nextState.subscriptionState ?? "free") ||
+      Boolean(latest.isReadOnlyGrace) !== Boolean(nextState.isReadOnlyGrace) ||
+      (latest.expiredPlan ?? null) !== (nextState.expiredPlan ?? null) ||
+      (latest.workspaceOwnerId ?? null) !== (nextState.workspaceOwnerId ?? null) ||
+      (latest.portalRole ?? "admin") !== nextState.portalRole ||
+      (latest.workspaceRole ?? "owner") !== nextState.workspaceRole ||
+      Boolean(latest.isTeamMember) !== Boolean(nextState.isTeamMember) ||
+      (latest.canManageBilling ?? true) !== nextState.canManageBilling ||
+      (latest.canManageSettings ?? true) !== nextState.canManageSettings;
 
     if (changed) {
       await writeSecure(PRO_STATE_KEY, nextState);

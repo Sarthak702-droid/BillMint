@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
         );
     }
 
-    const gate = await requirePlanTier(req, "agency", { requireAuth: true });
+    const gate = await requirePlanTier(req, "agency", { requireAuth: true, allowGrace: true, requireAdminPortal: true, requiredFeature: "priority_reminders" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -50,7 +50,8 @@ export async function GET(req: NextRequest) {
         );
     }
 
-    const res = await listSupportTicketsForUser(userId);
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const res = await listSupportTicketsForUser(workspaceOwnerId);
     if (!res.ok) {
         return NextResponse.json(
             { ok: false, error: res.error },
@@ -86,7 +87,7 @@ export async function POST(req: NextRequest) {
         );
     }
 
-    const gate = await requirePlanTier(req, "agency", { requireAuth: true });
+    const gate = await requirePlanTier(req, "agency", { requireAuth: true, requireAdminPortal: true, requiredFeature: "priority_reminders" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -112,7 +113,8 @@ export async function POST(req: NextRequest) {
     );
     if (!parsed.ok) return parsed.response;
 
-    const res = await createSupportTicketForUser(userId, parsed.data);
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const res = await createSupportTicketForUser(workspaceOwnerId, parsed.data);
     if (!res.ok) {
         const status = res.badRequest ? 400 : res.unavailable ? 503 : 500;
         return NextResponse.json({ ok: false, error: res.error }, { status });
