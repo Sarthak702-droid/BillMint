@@ -32,7 +32,7 @@ export async function PATCH(
         );
     }
 
-    const gate = await requirePlanTier(req, "agency", { requireAuth: true });
+    const gate = await requirePlanTier(req, "agency", { requireAuth: true, requiredFeature: "team_seats", requiredPermission: "manage_team" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -59,7 +59,8 @@ export async function PATCH(
     if (!parsed.ok) return parsed.response;
 
     const { id } = await context.params;
-    const res = await updateTeamMemberRoleForOwner(userId, id, parsed.data.role);
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const res = await updateTeamMemberRoleForOwner(workspaceOwnerId, id, parsed.data.role);
     if (!res.ok) {
         const status = res.notFound
             ? 404
@@ -96,7 +97,7 @@ export async function DELETE(
         );
     }
 
-    const gate = await requirePlanTier(req, "agency", { requireAuth: true });
+    const gate = await requirePlanTier(req, "agency", { requireAuth: true, requiredFeature: "team_seats", requiredPermission: "manage_team" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -116,7 +117,8 @@ export async function DELETE(
     }
 
     const { id } = await context.params;
-    const res = await revokeTeamMemberForOwner(userId, id);
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const res = await revokeTeamMemberForOwner(workspaceOwnerId, id);
     if (!res.ok) {
         const status = res.notFound
             ? 404

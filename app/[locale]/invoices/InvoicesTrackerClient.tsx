@@ -530,7 +530,14 @@ export default function InvoicesTrackerClient() {
         isAgency,
         authenticated,
         boundUserId,
+        portalRole,
+        isTeamMember,
     } = useEntitlement();
+    const isInvitedUser = isTeamMember || portalRole === "user";
+    // Strict plan separation: Pro subscribers see ONLY Pro features (no Agency upsell clutter).
+    // Team Users see ONLY features unlocked by their Admin. Free owners keep upgrade previews.
+    const showAgencySection = isAgency || (!proActive && !isInvitedUser);
+    const showProUpgradeButtons = !proActive && !isInvitedUser;
     const [proModalOpen, setProModalOpen] = useState(false);
     const [caPackOpen, setCaPackOpen] = useState(false);
     const [recurringOpen, setRecurringOpen] = useState(false);
@@ -827,7 +834,7 @@ export default function InvoicesTrackerClient() {
                                         <Crown className="h-3 w-3" />
                                         {isAgency ? "Agency Active" : "Pro Active"}
                                     </span>
-                                ) : (
+                                ) : !isInvitedUser ? (
                                     <button
                                         type="button"
                                         onClick={() => setProModalOpen(true)}
@@ -836,6 +843,10 @@ export default function InvoicesTrackerClient() {
                                         <Crown className="h-3 w-3" />
                                         Pro Preview · Activate
                                     </button>
+                                ) : (
+                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                                        Team Workspace
+                                    </span>
                                 )}
                             </div>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -913,7 +924,7 @@ export default function InvoicesTrackerClient() {
                                           ? "Synced"
                                           : "Sync Now"}
                                 </Button>
-                            ) : (
+                            ) : showProUpgradeButtons || (proActive && !authenticated) ? (
                                 <Button
                                     type="button"
                                     variant="outline"
@@ -926,7 +937,7 @@ export default function InvoicesTrackerClient() {
                                         ? "Sign in to Sync"
                                         : "Cloud Sync · Pro"}
                                 </Button>
-                            )}
+                            ) : null}
 
                             <Button
                                 type="button"
@@ -961,6 +972,7 @@ export default function InvoicesTrackerClient() {
                         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
                             <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
                                 {/* Automation Group */}
+                                {(proActive || showProUpgradeButtons) && (
                                 <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75">
                                         Automation
@@ -1000,11 +1012,14 @@ export default function InvoicesTrackerClient() {
                                         }}
                                     />
                                 </div>
+                                )}
 
+                                {(proActive || showProUpgradeButtons) && (
                                 <div
                                     aria-hidden="true"
                                     className="hidden h-5 w-px bg-border/80 sm:block"
                                 />
+                                )}
 
                                 {/* Exports Group */}
                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1018,6 +1033,7 @@ export default function InvoicesTrackerClient() {
                                         disabled={savedInvoices.length === 0}
                                         onClick={() => setCaPackOpen(true)}
                                     />
+                                    {showAgencySection && (
                                     <ToolDockButton
                                         icon={Layers}
                                         label={
@@ -1040,14 +1056,17 @@ export default function InvoicesTrackerClient() {
                                             }
                                         }}
                                     />
+                                    )}
                                 </div>
 
+                                {showAgencySection && (
+                                <>
                                 <div
                                     aria-hidden="true"
                                     className="hidden h-5 w-px bg-border/80 sm:block"
                                 />
 
-                                {/* Workspace Group */}
+                                {/* Workspace Group (Agency-only or Free preview) */}
                                 <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75">
                                         Workspace
@@ -1086,15 +1105,6 @@ export default function InvoicesTrackerClient() {
                                             }
                                         }}
                                     />
-                                    {authenticated && !isAgency && boundUserId && (
-                                        <ToolDockButton
-                                            icon={Users}
-                                            label="Join Team"
-                                            onClick={() =>
-                                                setAcceptInviteOpen(true)
-                                            }
-                                        />
-                                    )}
                                     <ToolDockButton
                                         icon={LifeBuoy}
                                         label={
@@ -1118,6 +1128,17 @@ export default function InvoicesTrackerClient() {
                                         }}
                                     />
                                 </div>
+                                </>
+                                )}
+                                {authenticated && !isAgency && !isInvitedUser && boundUserId && (
+                                    <ToolDockButton
+                                        icon={Users}
+                                        label="Join Team"
+                                        onClick={() =>
+                                            setAcceptInviteOpen(true)
+                                        }
+                                    />
+                                )}
                             </div>
                         </div>
                     </div>

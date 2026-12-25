@@ -29,7 +29,7 @@ export async function PATCH(
         );
     }
 
-    const gate = await requirePlanTier(req, "pro", { requireAuth: true });
+    const gate = await requirePlanTier(req, "pro", { requireAuth: true, requiredFeature: "auto_reminders", requiredPermission: "manage_reminders" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -59,7 +59,8 @@ export async function PATCH(
     if (!parsed.ok) return parsed.response;
 
     const { id } = await context.params;
-    const res = await updateReminderLogStatusForUser(userId, id, parsed.data.status);
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const res = await updateReminderLogStatusForUser(workspaceOwnerId, id, parsed.data.status);
     if (!res.ok) {
         const status = res.notFound
             ? 404

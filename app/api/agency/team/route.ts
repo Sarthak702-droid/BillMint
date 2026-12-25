@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
         );
     }
 
-    const gate = await requirePlanTier(req, "agency", { requireAuth: true });
+    const gate = await requirePlanTier(req, "agency", { requireAuth: true, allowGrace: true, requiredFeature: "team_seats", requiredPermission: "manage_team" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -50,7 +50,8 @@ export async function GET(req: NextRequest) {
         );
     }
 
-    const res = await listTeamMembersForOwner(userId);
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const res = await listTeamMembersForOwner(workspaceOwnerId);
     if (!res.ok) {
         return NextResponse.json(
             { ok: false, error: res.error },
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
         );
     }
 
-    const gate = await requirePlanTier(req, "agency", { requireAuth: true });
+    const gate = await requirePlanTier(req, "agency", { requireAuth: true, requiredFeature: "team_seats", requiredPermission: "manage_team" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -106,8 +107,9 @@ export async function POST(req: NextRequest) {
     );
     if (!parsed.ok) return parsed.response;
 
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
     const res = await inviteTeamMemberForOwner(
-        userId,
+        workspaceOwnerId,
         gate.entitlement.user?.email,
         parsed.data
     );

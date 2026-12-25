@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod/v3";
 
 import {
-    getPlanCapabilities,
     isValidLicenseKeyFormat,
     maskLicenseKey,
     normalizeLicenseKey,
     resolvePlanTier,
 } from "@/lib/plans";
+import { getPlanCapabilitiesFromDb } from "@/lib/server/planFeaturesStore";
 import { verifyProLicenseKey } from "@/lib/server/proLicense";
 import {
     checkRateLimit,
@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
                 valid: false,
                 plan: "free",
                 tier: "free",
-                capabilities: getPlanCapabilities("free"),
+                capabilities: await getPlanCapabilitiesFromDb("free"),
                 error:
                     result.error ??
                     "License key not recognized, revoked, or expired.",
@@ -113,13 +113,14 @@ export async function POST(req: NextRequest) {
     }
 
     const tier = result.tier ?? resolvePlanTier(result.plan);
+    const capabilities = await getPlanCapabilitiesFromDb(tier);
     return NextResponse.json(
         {
             ok: true,
             valid: true,
             plan: result.plan,
             tier,
-            capabilities: getPlanCapabilities(tier),
+            capabilities,
             boundToUser: Boolean(result.boundToUser),
             boundEmail: result.boundEmail ?? null,
             licenseKeyMasked: maskLicenseKey(normalizedKey),

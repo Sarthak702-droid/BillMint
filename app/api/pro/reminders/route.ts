@@ -8,6 +8,7 @@ import {
 } from "@/lib/server/reminderStore";
 import { requirePlanTier } from "@/lib/server/requirePlan";
 import { parseJsonBody } from "@/lib/server/validateRequest";
+import { getWorkspaceSettings } from "@/lib/server/workspaceSettingsStore";
 
 const REMINDER_READ_LIMIT = 60;
 const REMINDER_WRITE_LIMIT = 25;
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
         );
     }
 
-    const gate = await requirePlanTier(req, "pro", { requireAuth: true });
+    const gate = await requirePlanTier(req, "pro", { requireAuth: true, allowGrace: true, requiredFeature: "auto_reminders", requiredPermission: "view_invoices" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -52,7 +53,8 @@ export async function GET(req: NextRequest) {
         );
     }
 
-    const res = await getRemindersDashboardForUser(userId);
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const res = await getRemindersDashboardForUser(workspaceOwnerId);
     if (!res.ok) {
         return NextResponse.json(
             { ok: false, error: res.error },
@@ -88,7 +90,7 @@ export async function PUT(req: NextRequest) {
         );
     }
 
-    const gate = await requirePlanTier(req, "pro", { requireAuth: true });
+    const gate = await requirePlanTier(req, "pro", { requireAuth: true, requiredFeature: "auto_reminders", requiredPermission: "manage_reminders" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -117,7 +119,30 @@ export async function PUT(req: NextRequest) {
     );
     if (!parsed.ok) return parsed.response;
 
-    const res = await updateReminderSettingsForUser(userId, parsed.data);
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    if (gate.entitlement.portalRole === "user") {
+        const ws = await getWorkspaceSettings(workspaceOwnerId);
+        if (ws.lookupError) {
+            return NextResponse.json(
+                {
+                    ok: false,
+                    error: "Could not verify workspace reminder permissions right now. Please retry.",
+                },
+                { status: 503, headers: { "Cache-Control": "no-store" } }
+            );
+        }
+        if (!ws.settings.allowUserReminders) {
+            return NextResponse.json(
+                {
+                    ok: false,
+                    code: "REMINDERS_DISABLED_BY_ADMIN",
+                    error: "Reminders are currently disabled for Team Users by your Workspace Admin.",
+                },
+                { status: 403, headers: { "Cache-Control": "no-store" } }
+            );
+        }
+    }
+    const res = await updateReminderSettingsForUser(workspaceOwnerId, parsed.data);
     if (!res.ok) {
         return NextResponse.json(
             { ok: false, error: res.error },

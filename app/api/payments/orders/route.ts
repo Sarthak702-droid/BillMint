@@ -7,7 +7,7 @@ import {
     getClientKey,
     rateLimitResponse,
 } from "@/lib/server/rateLimit";
-import { getSessionUserFromRequest } from "@/lib/server/requirePlan";
+import { requireBillingOwner } from "@/lib/server/requireBillingOwner";
 
 export const runtime = "nodejs";
 
@@ -24,13 +24,13 @@ export async function GET(req: NextRequest) {
         return rateLimitResponse(ipLimit);
     }
 
-    const user = await getSessionUserFromRequest(req);
-    if (!user) {
-        return NextResponse.json(
-            { ok: false, error: "Sign in with Google to view payment history." },
-            { status: 401, headers: { "Cache-Control": "no-store", ...buildRateLimitHeaders(ipLimit) } }
-        );
-    }
+    const billingGuard = await requireBillingOwner(
+        req,
+        "Sign in with Google to view payment history.",
+        buildRateLimitHeaders(ipLimit)
+    );
+    if (!billingGuard.ok) return billingGuard.response;
+    const user = billingGuard.user;
 
     const userLimit = await checkCompositeRateLimit([
         { key: `pay-orders:user:${user.id}`, limit: USER_LIMIT, windowMs: WINDOW_MS },

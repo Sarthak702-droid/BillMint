@@ -5,6 +5,7 @@ import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
 import { runRemindersForUser } from "@/lib/server/reminderStore";
 import { requirePlanTier } from "@/lib/server/requirePlan";
 import { parseJsonBody } from "@/lib/server/validateRequest";
+import { getWorkspaceSettings } from "@/lib/server/workspaceSettingsStore";
 
 const REMINDER_RUN_LIMIT = 12;
 const REMINDER_WINDOW_MS = 60_000;
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
         );
     }
 
-    const gate = await requirePlanTier(req, "pro", { requireAuth: true });
+    const gate = await requirePlanTier(req, "pro", { requireAuth: true, requiredFeature: "auto_reminders", requiredPermission: "manage_reminders" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -51,7 +52,30 @@ export async function POST(req: NextRequest) {
     const parsed = await parseJsonBody(req, ReminderRunSchema, MAX_RUN_BODY_BYTES);
     if (!parsed.ok) return parsed.response;
 
-    const res = await runRemindersForUser(userId, {
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    if (gate.entitlement.portalRole === "user") {
+        const ws = await getWorkspaceSettings(workspaceOwnerId);
+        if (ws.lookupError) {
+            return NextResponse.json(
+                {
+                    ok: false,
+                    error: "Could not verify workspace reminder permissions right now. Please retry.",
+                },
+                { status: 503, headers: { "Cache-Control": "no-store" } }
+            );
+        }
+        if (!ws.settings.allowUserReminders) {
+            return NextResponse.json(
+                {
+                    ok: false,
+                    code: "REMINDERS_DISABLED_BY_ADMIN",
+                    error: "Reminders are currently disabled for Team Users by your Workspace Admin.",
+                },
+                { status: 403, headers: { "Cache-Control": "no-store" } }
+            );
+        }
+    }
+    const res = await runRemindersForUser(workspaceOwnerId, {
         invoiceNumber: parsed.data.invoiceNumber,
         respectEnabledFlag: false,
     });

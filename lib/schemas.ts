@@ -654,7 +654,26 @@ const SupportTicketUpdateSchema = z.object({
   status: z.enum(["open", "resolved"]),
 });
 
+
+const WorkspaceSettingsUpdateSchema = z.object({
+  workspaceName: z.string().trim().min(1, "Workspace name is required.").max(120),
+  defaultCurrency: z.string().trim().min(3).max(8).regex(/^[A-Z]{3,8}$/, "Use a 3-letter currency code like INR."),
+  defaultDocumentType: z.enum(["tax_invoice", "bill_of_supply"]),
+  defaultPaymentTerms: z.string().trim().max(200).default("Net 15"),
+  invoicePrefix: z.string().trim().min(1).max(20).regex(/^[A-Za-z0-9_-]+$/, "Prefix can contain only letters, numbers, hyphens, and underscores."),
+  hidePricingFromUsers: z.boolean().default(true),
+  allowUserExports: z.boolean().default(true),
+  allowUserReminders: z.boolean().default(true),
+  expiryBannerEnabled: z.boolean().default(true),
+});
+
+const PortalCheckSchema = z.object({
+  portal: z.enum(["admin", "user"]),
+});
+
 export {
+  PortalCheckSchema,
+  WorkspaceSettingsUpdateSchema,
   SupportTicketCategorySchema,
   SupportTicketCreateSchema,
   SupportTicketPrioritySchema,

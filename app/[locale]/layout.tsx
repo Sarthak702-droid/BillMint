@@ -1,6 +1,7 @@
 // Components
 import BaseFooter from "@/app/components/layout/BaseFooter";
 import BaseNavbar from "@/app/components/layout/BaseNavbar";
+import SubscriptionBanner from "@/app/components/layout/SubscriptionBanner";
 // ShadCn
 import { Toaster } from "@/components/ui/toaster";
 // Contexts
@@ -147,6 +148,7 @@ export default async function LocaleLayout(props: {
             >
                 <NextIntlClientProvider locale={locale} messages={messages}>
                     <Providers>
+                        <SubscriptionBanner />
                         <BaseNavbar />
 
                         <div className="flex flex-col">{children}</div>

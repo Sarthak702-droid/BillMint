@@ -8,11 +8,14 @@ import {
   hasTierAccess,
   type PlanCapabilities,
   type PlanTier,
+  type PortalRole,
   PRO_UPDATED_EVENT,
   type ProPlanId,
   type ProState,
   readProState,
+  type SubscriptionState,
   syncEntitlementFromServer,
+  type TeamRole,
 } from "@/lib/proStore";
 
 export type UseEntitlementResult = {
@@ -28,6 +31,22 @@ export type UseEntitlementResult = {
   source: "env" | "db" | "none" | undefined;
   authenticated: boolean;
   userEmail: string | null;
+  // Subscription lifecycle & 7-day read-only grace window
+  expiresAt: string | null;
+  gracePeriodEndsAt: string | null;
+  daysRemaining: number | null;
+  graceDaysRemaining: number | null;
+  isLifetime: boolean;
+  subscriptionState: SubscriptionState;
+  isReadOnlyGrace: boolean;
+  expiredPlan: ProPlanId | null;
+  // Workspace RBAC
+  workspaceOwnerId: string | null;
+  workspaceRole: TeamRole;
+  portalRole: PortalRole;
+  isTeamMember: boolean;
+  canManageBilling: boolean;
+  canManageSettings: boolean;
   loading: boolean;
   refresh: () => Promise<void>;
 };
@@ -86,7 +105,13 @@ export function useEntitlement(): UseEntitlementResult {
   }, []);
 
   const tier = deriveTierFromState(proState);
-  const capabilities = getPlanCapabilities(tier);
+  const capabilities = proState.capabilities ?? getPlanCapabilities(tier);
+  const portalRole: PortalRole =
+    proState.portalRole ?? (proState.isTeamMember ? "user" : "admin");
+  const workspaceRole: TeamRole =
+    proState.workspaceRole ?? (proState.isTeamMember ? "viewer" : "owner");
+  const subscriptionState: SubscriptionState =
+    proState.subscriptionState ?? (tier === "free" ? "free" : "active");
 
   return {
     plan: proState.plan,
@@ -103,6 +128,32 @@ export function useEntitlement(): UseEntitlementResult {
       proState.authenticated || proState.boundUserId || proState.userEmail
     ),
     userEmail: proState.userEmail ?? proState.boundEmail ?? null,
+    expiresAt: proState.expiresAt ?? null,
+    gracePeriodEndsAt: proState.gracePeriodEndsAt ?? null,
+    daysRemaining:
+      typeof proState.daysRemaining === "number"
+        ? proState.daysRemaining
+        : null,
+    graceDaysRemaining:
+      typeof proState.graceDaysRemaining === "number"
+        ? proState.graceDaysRemaining
+        : null,
+    isLifetime: Boolean(proState.isLifetime),
+    subscriptionState,
+    isReadOnlyGrace: Boolean(proState.isReadOnlyGrace),
+    expiredPlan: proState.expiredPlan ?? null,
+    workspaceOwnerId: proState.workspaceOwnerId ?? proState.boundUserId ?? null,
+    workspaceRole,
+    portalRole,
+    isTeamMember: Boolean(proState.isTeamMember),
+    canManageBilling:
+      typeof proState.canManageBilling === "boolean"
+        ? proState.canManageBilling
+        : portalRole === "admin",
+    canManageSettings:
+      typeof proState.canManageSettings === "boolean"
+        ? proState.canManageSettings
+        : portalRole === "admin",
     loading,
     refresh,
   };

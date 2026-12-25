@@ -33,7 +33,7 @@ export async function PATCH(
         );
     }
 
-    const gate = await requirePlanTier(req, "pro", { requireAuth: true });
+    const gate = await requirePlanTier(req, "pro", { requireAuth: true, requiredFeature: "recurring_invoices", requiredPermission: "create_invoices" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -63,7 +63,8 @@ export async function PATCH(
     if (!parsed.ok) return parsed.response;
 
     const { id } = await context.params;
-    const res = await updateRecurringScheduleForUser(userId, id, parsed.data);
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const res = await updateRecurringScheduleForUser(workspaceOwnerId, id, parsed.data);
     if (!res.ok) {
         const status = res.notFound
             ? 404
@@ -100,7 +101,7 @@ export async function DELETE(
         );
     }
 
-    const gate = await requirePlanTier(req, "pro", { requireAuth: true });
+    const gate = await requirePlanTier(req, "pro", { requireAuth: true, requiredFeature: "recurring_invoices", requiredPermission: "delete_invoices" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -123,7 +124,8 @@ export async function DELETE(
     }
 
     const { id } = await context.params;
-    const res = await deleteRecurringScheduleForUser(userId, id);
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const res = await deleteRecurringScheduleForUser(workspaceOwnerId, id);
     if (!res.ok) {
         const status = res.notFound
             ? 404
@@ -160,7 +162,7 @@ export async function POST(
         );
     }
 
-    const gate = await requirePlanTier(req, "pro", { requireAuth: true });
+    const gate = await requirePlanTier(req, "pro", { requireAuth: true, requiredFeature: "recurring_invoices", requiredPermission: "create_invoices" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -183,7 +185,8 @@ export async function POST(
     }
 
     const { id } = await context.params;
-    const res = await triggerRecurringScheduleNowForUser(userId, id);
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const res = await triggerRecurringScheduleNowForUser(workspaceOwnerId, id);
     if (!res.ok) {
         const status = res.notFound
             ? 404

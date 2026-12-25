@@ -7,12 +7,15 @@ import {
 } from "@/lib/server/cloudSyncStore";
 import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
 import { requirePlanTier } from "@/lib/server/requirePlan";
+import { hasRolePermission } from "@/lib/team";
 import { parseJsonBody } from "@/lib/server/validateRequest";
 
 const MAX_SYNC_BODY_BYTES = 10 * 1024 * 1024; // 10MB
 const SYNC_PULL_LIMIT = 60;
 const SYNC_PUSH_LIMIT = 30;
 const SYNC_WINDOW_MS = 60_000;
+
+export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
     const limited = await checkRateLimit(
@@ -30,7 +33,7 @@ export async function GET(req: NextRequest) {
         );
     }
 
-    const gate = await requirePlanTier(req, "pro", { requireAuth: true });
+    const gate = await requirePlanTier(req, "pro", { requireAuth: true, allowGrace: true, requiredFeature: "cloud_sync", requiredPermission: "view_invoices" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -52,7 +55,8 @@ export async function GET(req: NextRequest) {
         );
     }
 
-    const result = await pullCloudSyncSnapshot(userId);
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const result = await pullCloudSyncSnapshot(workspaceOwnerId);
     if (!result.ok) {
         return NextResponse.json(
             { ok: false, error: result.error },
@@ -89,7 +93,7 @@ export async function POST(req: NextRequest) {
         );
     }
 
-    const gate = await requirePlanTier(req, "pro", { requireAuth: true });
+    const gate = await requirePlanTier(req, "pro", { requireAuth: true, requiredFeature: "cloud_sync", requiredPermission: "create_invoices" });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -118,7 +122,15 @@ export async function POST(req: NextRequest) {
     );
     if (!parsed.ok) return parsed.response;
 
-    const result = await pushCloudSyncSnapshot(userId, parsed.data);
+    // Strip client-supplied tombstones for roles without delete_invoices so synced
+    // deletions from an Admin do not block an Editor from pushing new invoices.
+    const canDelete = hasRolePermission(gate.entitlement.workspaceRole, "delete_invoices");
+    const syncPayload = canDelete
+        ? parsed.data
+        : { ...parsed.data, deletedInvoices: [] };
+
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const result = await pushCloudSyncSnapshot(workspaceOwnerId, syncPayload);
     if (!result.ok) {
         return NextResponse.json(
             { ok: false, error: result.error },
