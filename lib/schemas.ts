@@ -537,8 +537,83 @@ const ReminderRunSchema = z.object({
   invoiceNumber: z.string().trim().min(1).max(120).optional(),
 });
 
+const SafeRasterLogoSchema = z
+  .string()
+  .max(700_000, { message: "Logo must be smaller than 500 KB." })
+  .refine(
+    (value) =>
+      value === "" ||
+      /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value),
+    {
+      message: "Logo must be a base64-encoded PNG, JPEG, or WebP image.",
+    }
+  );
+
+const BrandSenderSchema = z.object({
+  name: z.string().max(120).optional(),
+  address: z.string().max(250).optional(),
+  zipCode: z.string().max(24).optional(),
+  city: z.string().max(80).optional(),
+  country: z.string().max(80).optional(),
+  email: z.string().max(150).optional(),
+  phone: z.string().max(40).optional(),
+  gstin: z.string().max(20).optional(),
+  pan: z.string().max(20).optional(),
+  stateCode: z.string().max(8).optional(),
+});
+
+const BrandPaymentInfoSchema = z.object({
+  bankName: z.string().max(120).optional(),
+  accountName: z.string().max(120).optional(),
+  accountNumber: z.string().max(64).optional(),
+  ifscCode: z.string().max(32).optional(),
+  upiId: z.string().max(120).optional(),
+});
+
+const BrandProfileCreateSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  isDefault: z.boolean().default(false),
+  logoDataUrl: SafeRasterLogoSchema.nullable().optional(),
+  sender: BrandSenderSchema.default({}),
+  paymentInformation: BrandPaymentInfoSchema.default({}),
+  defaultDocumentType: z
+    .enum(["tax_invoice", "bill_of_supply"])
+    .default("tax_invoice"),
+  invoicePrefix: z
+    .string()
+    .trim()
+    .min(1)
+    .max(20)
+    .regex(/^[A-Za-z0-9_-]+$/, {
+      message: "Prefix can contain only letters, numbers, hyphens, and underscores.",
+    })
+    .default("INV"),
+});
+
+const BrandProfileUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  isDefault: z.boolean().optional(),
+  logoDataUrl: SafeRasterLogoSchema.nullable().optional(),
+  sender: BrandSenderSchema.optional(),
+  paymentInformation: BrandPaymentInfoSchema.optional(),
+  defaultDocumentType: z.enum(["tax_invoice", "bill_of_supply"]).optional(),
+  invoicePrefix: z
+    .string()
+    .trim()
+    .min(1)
+    .max(20)
+    .regex(/^[A-Za-z0-9_-]+$/, {
+      message: "Prefix can contain only letters, numbers, hyphens, and underscores.",
+    })
+    .optional(),
+});
+
 export {
   formatCalendarSafeDate,
+  BrandPaymentInfoSchema,
+  BrandProfileCreateSchema,
+  BrandProfileUpdateSchema,
+  BrandSenderSchema,
   CloudSyncBusinessProfileSchema,
   CloudSyncPartySchema,
   CloudSyncPushSchema,

@@ -63,6 +63,7 @@ import {
     Archive,
     BellRing,
     BookmarkPlus,
+    Building2,
     CheckCircle2,
     Clock,
     Cloud,
@@ -100,6 +101,10 @@ const RemindersModal = dynamic(
     { ssr: false }
 );
 
+const BrandsModal = dynamic(
+    () => import("@/app/components/modals/agency/BrandsModal"),
+    { ssr: false }
+);
 
 
 
@@ -298,6 +303,7 @@ export default function InvoicesTrackerClient() {
     const [caPackOpen, setCaPackOpen] = useState(false);
     const [recurringOpen, setRecurringOpen] = useState(false);
     const [remindersOpen, setRemindersOpen] = useState(false);
+    const [brandsOpen, setBrandsOpen] = useState(false);
     const [pendingDeleteInvoice, setPendingDeleteInvoice] = useState<string | null>(null);
     const [dayKey, setDayKey] = useState(() => getLocalDayKey());
 
@@ -632,6 +638,25 @@ export default function InvoicesTrackerClient() {
                                 {proActive ? "Sign in to Sync" : "Cloud Sync · Pro"}
                             </Button>
                         )}
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                                if (isAgency && authenticated) {
+                                    setBrandsOpen(true);
+                                } else {
+                                    setProModalOpen(true);
+                                }
+                            }}
+                        >
+                            <Building2 className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            {isAgency && authenticated
+                                ? "Brands"
+                                : isAgency
+                                  ? "Sign in · Brands"
+                                  : "Brands · Agency"}
+                        </Button>
                         <Button
                             type="button"
                             variant="outline"
@@ -1343,6 +1368,14 @@ export default function InvoicesTrackerClient() {
 
 
 
+            {brandsOpen && isAgency && authenticated && boundUserId && (
+                <BrandsModal
+                    key={`brands-${boundUserId}`}
+                    open={brandsOpen}
+                    onOpenChange={setBrandsOpen}
+                    expectedUserId={boundUserId}
+                />
+            )}
 
             {remindersOpen && proActive && authenticated && boundUserId && (
                 <RemindersModal
