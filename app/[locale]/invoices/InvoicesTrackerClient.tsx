@@ -64,6 +64,8 @@ import {
     BookmarkPlus,
     CheckCircle2,
     Clock,
+    Cloud,
+    CloudOff,
     Crown,
     ExternalLink,
     FileText,
@@ -261,6 +263,10 @@ export default function InvoicesTrackerClient() {
         updateInvoiceStatus,
         loadInvoiceIntoForm,
         newInvoice,
+        cloudSyncStatus,
+        lastSyncedAt,
+        cloudSyncError,
+        syncNow,
     } = useInvoiceContext();
 
     const { getValues } = useFormContext<InvoiceType>();
@@ -269,7 +275,7 @@ export default function InvoicesTrackerClient() {
     const [search, setSearch] = useState("");
     const [sortBy, setSortBy] = useState<SortOption>("overdue_first");
     const [selectedCurrency, setSelectedCurrency] = useState<string>("INR");
-    const { isPro: proActive, isAgency } = useEntitlement();
+    const { isPro: proActive, isAgency, authenticated } = useEntitlement();
     const [proModalOpen, setProModalOpen] = useState(false);
     const [caPackOpen, setCaPackOpen] = useState(false);
     const [pendingDeleteInvoice, setPendingDeleteInvoice] = useState<string | null>(null);
@@ -547,6 +553,64 @@ export default function InvoicesTrackerClient() {
                                     ))}
                                 </SelectContent>
                             </Select>
+                        )}
+                        {proActive && authenticated ? (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={cloudSyncStatus === "syncing"}
+                                onClick={() => {
+                                    void syncNow().then((res) => {
+                                        if (res.ok) {
+                                            toast({
+                                                title: "Cloud Sync complete",
+                                                description: `${res.invoices.length} invoice${res.invoices.length === 1 ? "" : "s"} synced across devices.`,
+                                            });
+                                        } else {
+                                            toast({
+                                                variant: "destructive",
+                                                title: "Cloud Sync failed",
+                                                description: res.error,
+                                            });
+                                        }
+                                    });
+                                }}
+                                title={
+                                    cloudSyncError
+                                        ? cloudSyncError
+                                        : lastSyncedAt
+                                          ? `Last synced at ${new Date(lastSyncedAt).toLocaleTimeString()}`
+                                          : "Sync invoices across laptop & phone"
+                                }
+                            >
+                                {cloudSyncStatus === "error" ? (
+                                    <CloudOff className="mr-1.5 h-4 w-4 text-destructive" />
+                                ) : (
+                                    <Cloud
+                                        className={`mr-1.5 h-4 w-4 ${
+                                            cloudSyncStatus === "syncing"
+                                                ? "animate-pulse text-emerald-600"
+                                                : "text-emerald-600 dark:text-emerald-400"
+                                        }`}
+                                    />
+                                )}
+                                {cloudSyncStatus === "syncing"
+                                    ? "Syncing…"
+                                    : cloudSyncStatus === "synced"
+                                      ? "Synced"
+                                      : "Sync Now"}
+                            </Button>
+                        ) : (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setProModalOpen(true)}
+                            >
+                                <Cloud className="mr-1.5 h-4 w-4 text-muted-foreground" />
+                                {proActive ? "Sign in to Sync" : "Cloud Sync · Pro"}
+                            </Button>
                         )}
                         <Button
                             type="button"
@@ -992,6 +1056,7 @@ export default function InvoicesTrackerClient() {
                                                                 size="icon"
                                                                 className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
                                                                 title="Delete Invoice"
+                                                                aria-label={`Delete invoice ${invoice.details.invoiceNumber}`}
                                                                 onClick={() =>
                                                                     setPendingDeleteInvoice(
                                                                         invoice.details
@@ -1163,6 +1228,7 @@ export default function InvoicesTrackerClient() {
                                                     variant="ghost"
                                                     size="sm"
                                                     className="h-8 px-2.5 text-xs text-destructive"
+                                                    aria-label={`Delete invoice ${invoice.details.invoiceNumber}`}
                                                     onClick={() =>
                                                         setPendingDeleteInvoice(
                                                             invoice.details

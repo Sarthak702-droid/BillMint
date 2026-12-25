@@ -486,7 +486,7 @@ export default function ProModal({
                                         )}
                                         {boundEmail && (
                                             <p className="text-xs text-muted-foreground">
-                                                Linked to {boundEmail}
+                                                Linked to {boundEmail} • Cloud Sync enabled
                                             </p>
                                         )}
                                     </div>

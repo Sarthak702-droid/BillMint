@@ -1,4 +1,5 @@
-import { readSecure, writeSecure } from "@/lib/secureStore";
+import { touchCloudSyncEntity } from "@/lib/cloudSyncMeta";
+import { readSecure, updateSecure } from "@/lib/secureStore";
 
 import type { InvoiceType } from "@/types";
 
@@ -35,12 +36,29 @@ const STORAGE_KEYS: Record<PartyKind, string> = {
     sender: "billmint:senders",
 };
 
+const SKIPPED_CONCURRENT_ERR = "__BILLMINT_SYNC_SKIPPED_CONCURRENT__";
+
+const partyEpochs: Record<PartyKind, number> = {
+    sender: 0,
+    receiver: 0,
+};
+
+export function getPartyMutationEpoch(kind: PartyKind): number {
+    return partyEpochs[kind];
+}
+
 export const partyStorageKey = (kind: PartyKind) => STORAGE_KEYS[kind];
 
 /** Sender and receiver carry the same fields; one shape serves both. */
 export type SavedParty = InvoiceType["receiver"] & {
     /** Stable id, so renaming a party does not orphan it. */
     id: string;
+};
+
+export type SyncPartyReplaceResult = {
+    ok: boolean;
+    skipped?: boolean;
+    parties: SavedParty[];
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -67,6 +85,10 @@ function normalise(entry: unknown): SavedParty | null {
         country: str("country"),
         email: str("email"),
         phone: str("phone"),
+        ...(typeof entry.gstin === "string" ? { gstin: entry.gstin } : {}),
+        ...(typeof entry.stateCode === "string"
+            ? { stateCode: entry.stateCode }
+            : {}),
         customInputs: Array.isArray(entry.customInputs)
             ? (entry.customInputs as SavedParty["customInputs"])
             : [],
@@ -79,15 +101,27 @@ export async function readParties(kind: PartyKind): Promise<SavedParty[]> {
     return parsed.map(normalise).filter((p): p is SavedParty => p !== null);
 }
 
-async function writeParties(
+export async function replacePartiesFromSync(
     kind: PartyKind,
-    parties: SavedParty[]
-): Promise<SavedParty[]> {
-    // A false result means quota, disabled storage, or no usable key. The
-    // address book is a convenience; losing a write must not interrupt the
-    // invoice being worked on, so the caller gets the list either way.
-    await writeSecure(STORAGE_KEYS[kind], parties);
-    return parties;
+    parties: SavedParty[],
+    expectedEpoch?: number
+): Promise<SyncPartyReplaceResult> {
+    const cleaned = parties
+        .map(normalise)
+        .filter((p): p is SavedParty => p !== null);
+    const outcome = await updateSecure<SavedParty[]>(
+        STORAGE_KEYS[kind],
+        () => {
+            if (expectedEpoch !== undefined && partyEpochs[kind] !== expectedEpoch) {
+                return { ok: false, error: SKIPPED_CONCURRENT_ERR };
+            }
+            return { ok: true, value: cleaned };
+        }
+    );
+    if (!outcome.ok && outcome.error === SKIPPED_CONCURRENT_ERR) {
+        return { ok: true, skipped: true, parties: [] };
+    }
+    return { ok: outcome.ok, parties: cleaned };
 }
 
 /**
@@ -104,28 +138,67 @@ export async function saveParty(
     const candidate = normalise({ ...party, id: undefined });
     if (!candidate) return readParties(kind);
 
-    const existing = await readParties(kind);
-    const index = existing.findIndex(
-        (entry) =>
-            entry.name.trim().toLowerCase() ===
-            candidate.name.trim().toLowerCase()
+    partyEpochs[kind] += 1;
+    let fallbackList: SavedParty[] = [];
+    const outcome = await updateSecure<SavedParty[]>(
+        STORAGE_KEYS[kind],
+        (current) => {
+            partyEpochs[kind] += 1;
+            const existing = Array.isArray(current)
+                ? current
+                      .map(normalise)
+                      .filter((p): p is SavedParty => p !== null)
+                : [];
+            const index = existing.findIndex(
+                (entry) =>
+                    entry.name.trim().toLowerCase() ===
+                    candidate.name.trim().toLowerCase()
+            );
+
+            if (index === -1) {
+                fallbackList = [...existing, candidate];
+            } else {
+                fallbackList = [...existing];
+                fallbackList[index] = { ...candidate, id: existing[index].id };
+            }
+            return { ok: true, value: fallbackList };
+        }
     );
 
-    if (index === -1) {
-        return writeParties(kind, [...existing, candidate]);
+    if (outcome.ok) {
+        await touchCloudSyncEntity(
+            kind === "sender" ? "senders" : "receivers"
+        ).catch(() => {});
+        return outcome.value;
     }
-
-    const merged = [...existing];
-    merged[index] = { ...candidate, id: existing[index].id };
-    return writeParties(kind, merged);
+    return fallbackList;
 }
 
 export async function deleteParty(
     kind: PartyKind,
     id: string
 ): Promise<SavedParty[]> {
-    const remaining = (await readParties(kind)).filter(
-        (entry) => entry.id !== id
+    partyEpochs[kind] += 1;
+    let fallbackList: SavedParty[] = [];
+    const outcome = await updateSecure<SavedParty[]>(
+        STORAGE_KEYS[kind],
+        (current) => {
+            partyEpochs[kind] += 1;
+            const existing = Array.isArray(current)
+                ? current
+                      .map(normalise)
+                      .filter((p): p is SavedParty => p !== null)
+                : [];
+            fallbackList = existing.filter((entry) => entry.id !== id);
+            return { ok: true, value: fallbackList };
+        }
     );
-    return writeParties(kind, remaining);
+
+    if (outcome.ok) {
+        await touchCloudSyncEntity(
+            kind === "sender" ? "senders" : "receivers"
+        ).catch(() => {});
+        return outcome.value;
+    }
+    return fallbackList;
 }

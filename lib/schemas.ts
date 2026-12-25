@@ -396,5 +396,60 @@ const StoredInvoiceSchema = z.object({
   details: StoredInvoiceDetailsSchema,
 });
 
-export { InvoiceSchema, ItemSchema, StoredInvoiceSchema };
+const CloudSyncPartySchema = StoredPartySchema.extend({
+  id: z.string().min(1).max(120),
+});
+
+const CloudSyncBusinessProfileSchema = z.object({
+  sender: StoredPartySchema.partial().optional(),
+  paymentInformation: StoredPaymentInformationSchema.partial().optional(),
+  defaultDocumentType: z.enum(["tax_invoice", "bill_of_supply"]).optional(),
+});
+
+const CloudSyncDeletedInvoiceSchema = z.object({
+  invoiceNumber: z
+    .string()
+    .min(1)
+    .max(120)
+    .refine((val) => val.trim().length > 0, {
+      message: "Invoice number cannot be blank.",
+    }),
+  deletedAtMs: z.coerce.number().int().min(0).max(9_999_999_999_999),
+});
+
+const CloudSyncPushSchema = z.object({
+  invoices: z.array(StoredInvoiceSchema).max(500).default([]),
+  deletedInvoices: z.array(CloudSyncDeletedInvoiceSchema).max(500).default([]),
+  businessProfile: CloudSyncBusinessProfileSchema.nullable().optional(),
+  businessProfileUpdatedAtMs: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(9_999_999_999_999)
+    .default(0),
+  senders: z.array(CloudSyncPartySchema).max(5000).optional(),
+  sendersUpdatedAtMs: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(9_999_999_999_999)
+    .default(0),
+  receivers: z.array(CloudSyncPartySchema).max(5000).optional(),
+  receiversUpdatedAtMs: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(9_999_999_999_999)
+    .default(0),
+});
+
+export {
+  formatCalendarSafeDate,
+  CloudSyncBusinessProfileSchema,
+  CloudSyncPartySchema,
+  CloudSyncPushSchema,
+  InvoiceSchema,
+  ItemSchema,
+  StoredInvoiceSchema,
+};
 

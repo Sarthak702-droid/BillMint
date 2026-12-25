@@ -18,6 +18,7 @@ import { useLocale } from "next-intl";
 import { useFormContext } from "react-hook-form";
 
 // Hooks
+import { useEntitlement } from "@/hooks/useEntitlement";
 import useToasts from "@/hooks/useToasts";
 
 // Services
@@ -48,6 +49,18 @@ import {
   parseInvoiceDate,
   type PaymentStatus,
 } from "@/lib/invoiceTracker";
+import {
+  type CloudSyncResult,
+  notifyLocalCloudMutation,
+  syncCloudNow,
+} from "@/lib/cloudSync";
+import {
+  clearDeletedInvoiceTombstone,
+  CLOUD_SYNCED_EVENT,
+  LOCAL_DATA_UPDATED_EVENT,
+  readCloudSyncMeta,
+  recordDeletedInvoiceTombstone,
+} from "@/lib/cloudSyncMeta";
 
 // Types
 import { ExportTypes, InvoiceType } from "@/types";
@@ -76,6 +89,13 @@ const defaultInvoiceContext = {
   pdfUrl: null as string | null,
   draftSavedAt: null as number | null,
   draftPending: false,
+  cloudSyncStatus: "idle" as "idle" | "syncing" | "synced" | "error",
+  lastSyncedAt: null as number | null,
+  cloudSyncError: null as string | null,
+  syncNow: async (): Promise<CloudSyncResult> => ({
+    ok: false,
+    error: "Cloud Sync is not initialized.",
+  }),
   onFormSubmit: (_values: InvoiceType) => {},
   newInvoice: () => {},
   warmPdfBrowser: () => {},
@@ -143,6 +163,32 @@ export const InvoiceContextProvider = ({
 
   const [savedInvoices, setSavedInvoices] = useState<InvoiceType[]>([]);
   const [savedInvoicesLoaded, setSavedInvoicesLoaded] = useState(false);
+  const {
+    capabilities,
+    authenticated,
+    boundUserId,
+    loading: entitlementLoading,
+  } = useEntitlement();
+  const canCloudSync =
+    capabilities.cloud_sync &&
+    authenticated &&
+    !entitlementLoading &&
+    Boolean(boundUserId);
+  const activeSyncUserRef = useRef<string | null>(boundUserId ?? null);
+  activeSyncUserRef.current = boundUserId ?? null;
+
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<
+    "idle" | "syncing" | "synced" | "error"
+  >("idle");
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const autoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const reloadSavedInvoices = useCallback(async () => {
+    const saved = await readSecure<InvoiceType[]>(SAVED_INVOICES_KEY);
+    setSavedInvoices(Array.isArray(saved) ? saved : []);
+    setSavedInvoicesLoaded(true);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -152,10 +198,86 @@ export const InvoiceContextProvider = ({
         setSavedInvoicesLoaded(true);
       }
     });
+    void readCloudSyncMeta()
+      .then((meta) => {
+        if (active && meta.lastSyncedAt) {
+          setLastSyncedAt(meta.lastSyncedAt);
+        }
+      })
+      .catch(() => {});
+
+    const onCloudSynced = () => {
+      if (active) void reloadSavedInvoices();
+    };
+    window.addEventListener(CLOUD_SYNCED_EVENT, onCloudSynced);
+
     return () => {
       active = false;
+      window.removeEventListener(CLOUD_SYNCED_EVENT, onCloudSynced);
     };
-  }, []);
+  }, [reloadSavedInvoices]);
+
+  const syncNow = useCallback(async (): Promise<CloudSyncResult> => {
+    const expectedUser = boundUserId ?? null;
+    if (!canCloudSync || !expectedUser) {
+      const err = authenticated
+        ? "BillMint Pro plan is required for Cloud Sync."
+        : "Sign in with Google to use Cloud Sync.";
+      return { ok: false, error: err };
+    }
+    setCloudSyncStatus("syncing");
+    setCloudSyncError(null);
+    const result = await syncCloudNow(expectedUser);
+    if (activeSyncUserRef.current !== expectedUser) {
+      return { ok: false, status: 409, error: "Account changed during sync." };
+    }
+    if (result.ok) {
+      setSavedInvoices(result.invoices);
+      setLastSyncedAt(result.syncedAt);
+      setCloudSyncStatus("synced");
+      setCloudSyncError(null);
+    } else {
+      setCloudSyncStatus("error");
+      setCloudSyncError(result.error);
+    }
+    return result;
+  }, [canCloudSync, authenticated, boundUserId]);
+
+  const scheduleCloudSync = useCallback(() => {
+    if (!canCloudSync) return;
+    if (autoSyncTimerRef.current) clearTimeout(autoSyncTimerRef.current);
+    autoSyncTimerRef.current = setTimeout(() => {
+      void syncNow();
+    }, 1500);
+  }, [canCloudSync, syncNow]);
+
+  useEffect(() => {
+    if (!canCloudSync || !savedInvoicesLoaded) {
+      if (!canCloudSync) {
+        setCloudSyncStatus("idle");
+        setCloudSyncError(null);
+      }
+      return;
+    }
+
+    void syncNow();
+
+    const onOnline = () => {
+      void syncNow();
+    };
+    const onLocalMutated = () => {
+      notifyLocalCloudMutation();
+      scheduleCloudSync();
+    };
+
+    window.addEventListener("online", onOnline);
+    window.addEventListener(LOCAL_DATA_UPDATED_EVENT, onLocalMutated);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener(LOCAL_DATA_UPDATED_EVENT, onLocalMutated);
+      if (autoSyncTimerRef.current) clearTimeout(autoSyncTimerRef.current);
+    };
+  }, [canCloudSync, savedInvoicesLoaded, syncNow, scheduleCloudSync]);
 
   const warmedBrowserRef = useRef(false);
 
@@ -541,6 +663,12 @@ export const InvoiceContextProvider = ({
     }
 
     setSavedInvoices(outcome.value);
+    notifyLocalCloudMutation();
+    void clearDeletedInvoiceTombstone(captured.details.invoiceNumber)
+      .catch(() => {})
+      .finally(() => {
+        scheduleCloudSync();
+      });
 
     // Sync reconciled payment fields back into the still-matching form
     // without clobbering unrelated edits made while persistence was pending.
@@ -562,12 +690,14 @@ export const InvoiceContextProvider = ({
       saveInvoiceSuccess();
     }
     return { ok: true };
-  }, [getValues, setValue, modifiedInvoiceSuccess, saveInvoiceSuccess]);
+  }, [getValues, setValue, modifiedInvoiceSuccess, saveInvoiceSuccess, scheduleCloudSync]);
 
   const deleteInvoice = useCallback(
     async (
       invoiceNumberOrIndex: string | number
     ): Promise<{ ok: boolean; error?: string }> => {
+      let deletedInvoiceNumber = "";
+      let deletedSavedAtMs = 0;
       const outcome = await updateSecure<InvoiceType[]>(
         SAVED_INVOICES_KEY,
         (current, exists) => {
@@ -592,6 +722,10 @@ export const InvoiceContextProvider = ({
             };
           }
 
+          deletedInvoiceNumber =
+            baseList[targetIndex]?.details?.invoiceNumber ?? "";
+          deletedSavedAtMs =
+            Number(baseList[targetIndex]?.details?.savedAtMs ?? 0) || 0;
           baseList.splice(targetIndex, 1);
           return { ok: true, value: baseList };
         }
@@ -602,9 +736,17 @@ export const InvoiceContextProvider = ({
       }
 
       setSavedInvoices(outcome.value);
+      notifyLocalCloudMutation();
+      if (deletedInvoiceNumber) {
+        await recordDeletedInvoiceTombstone(
+          deletedInvoiceNumber,
+          Math.max(Date.now(), deletedSavedAtMs)
+        ).catch(() => {});
+      }
+      scheduleCloudSync();
       return { ok: true };
     },
-    []
+    [scheduleCloudSync]
   );
 
   const updateInvoiceStatus = useCallback(
@@ -708,6 +850,8 @@ export const InvoiceContextProvider = ({
       }
 
       setSavedInvoices(outcome.value);
+      notifyLocalCloudMutation();
+      scheduleCloudSync();
 
       if (
         updatedTarget &&
@@ -732,7 +876,7 @@ export const InvoiceContextProvider = ({
         (updatedTarget as InvoiceType | null)?.details.paymentStatus ?? status;
       return { ok: true, status: actualStatus };
     },
-    [getValues, setValue]
+    [getValues, setValue, scheduleCloudSync]
   );
 
   const loadInvoiceIntoForm = useCallback(
@@ -842,6 +986,10 @@ export const InvoiceContextProvider = ({
         pdfUrl,
         draftSavedAt,
         draftPending,
+        cloudSyncStatus,
+        lastSyncedAt,
+        cloudSyncError,
+        syncNow,
         onFormSubmit,
         newInvoice,
         warmPdfBrowser,

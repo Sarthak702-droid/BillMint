@@ -16,6 +16,7 @@ import {
   type ProPlanId,
   resolvePlanTier,
 } from "@/lib/plans";
+import { clearLocalAccountDataIfSwitched } from "@/lib/cloudSyncMeta";
 import { readSecure, removeSecure, writeSecure } from "@/lib/secureStore";
 
 export {
@@ -272,6 +273,13 @@ async function runEntitlementSyncOnce(): Promise<ProState> {
     const authed = Boolean(data.authenticated);
     const authedUserEmail = data.user?.email ?? null;
     const authedUserId = data.user?.id ?? null;
+
+    if (authed && authedUserId) {
+      await clearLocalAccountDataIfSwitched(
+        authedUserId,
+        latest.boundUserId ?? null
+      ).catch(() => false);
+    }
 
     if (serverTier === "free") {
       const needsUpdate =
