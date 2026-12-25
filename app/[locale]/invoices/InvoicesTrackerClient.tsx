@@ -79,6 +79,7 @@ import {
     RotateCcw,
     Search,
     Trash2,
+    Users,
 } from "lucide-react";
 
 const ProModal = dynamic(
@@ -106,7 +107,15 @@ const BrandsModal = dynamic(
     { ssr: false }
 );
 
+const TeamModal = dynamic(
+    () => import("@/app/components/modals/agency/TeamModal"),
+    { ssr: false }
+);
 
+const AcceptTeamInviteModal = dynamic(
+    () => import("@/app/components/modals/agency/AcceptTeamInviteModal"),
+    { ssr: false }
+);
 
 
 
@@ -304,6 +313,8 @@ export default function InvoicesTrackerClient() {
     const [recurringOpen, setRecurringOpen] = useState(false);
     const [remindersOpen, setRemindersOpen] = useState(false);
     const [brandsOpen, setBrandsOpen] = useState(false);
+    const [teamOpen, setTeamOpen] = useState(false);
+    const [acceptInviteOpen, setAcceptInviteOpen] = useState(false);
     const [pendingDeleteInvoice, setPendingDeleteInvoice] = useState<string | null>(null);
     const [dayKey, setDayKey] = useState(() => getLocalDayKey());
 
@@ -636,6 +647,36 @@ export default function InvoicesTrackerClient() {
                             >
                                 <Cloud className="mr-1.5 h-4 w-4 text-muted-foreground" />
                                 {proActive ? "Sign in to Sync" : "Cloud Sync · Pro"}
+                            </Button>
+                        )}
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                                if (isAgency && authenticated) {
+                                    setTeamOpen(true);
+                                } else {
+                                    setProModalOpen(true);
+                                }
+                            }}
+                        >
+                            <Users className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            {isAgency && authenticated
+                                ? "Team"
+                                : isAgency
+                                  ? "Sign in · Team"
+                                  : "Team · Agency"}
+                        </Button>
+                        {authenticated && !isAgency && boundUserId && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setAcceptInviteOpen(true)}
+                            >
+                                <Users className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                                Join Team
                             </Button>
                         )}
                         <Button
@@ -1366,7 +1407,23 @@ export default function InvoicesTrackerClient() {
 
 
 
+            {acceptInviteOpen && authenticated && boundUserId && (
+                <AcceptTeamInviteModal
+                    key={`join-team-${boundUserId}`}
+                    open={acceptInviteOpen}
+                    onOpenChange={setAcceptInviteOpen}
+                    expectedUserId={boundUserId}
+                />
+            )}
 
+            {teamOpen && isAgency && authenticated && boundUserId && (
+                <TeamModal
+                    key={`team-${boundUserId}`}
+                    open={teamOpen}
+                    onOpenChange={setTeamOpen}
+                    expectedUserId={boundUserId}
+                />
+            )}
 
             {brandsOpen && isAgency && authenticated && boundUserId && (
                 <BrandsModal

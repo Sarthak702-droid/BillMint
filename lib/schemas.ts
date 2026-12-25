@@ -608,6 +608,22 @@ const BrandProfileUpdateSchema = z.object({
     .optional(),
 });
 
+const AssignableTeamRoleSchema = z.enum(["admin", "editor", "viewer"]);
+
+const TeamMemberInviteSchema = z.object({
+  email: z.string().trim().email().max(254),
+  displayName: z.string().trim().max(120).default(""),
+  role: AssignableTeamRoleSchema.default("editor"),
+});
+
+const TeamMemberUpdateSchema = z.object({
+  role: AssignableTeamRoleSchema,
+});
+
+const TeamInviteAcceptSchema = z.object({
+  inviteToken: z.string().trim().min(16, "Enter a valid invite token.").max(256),
+});
+
 export {
   formatCalendarSafeDate,
   BrandPaymentInfoSchema,
@@ -626,6 +642,10 @@ export {
   ReminderLogPatchSchema,
   ReminderRunSchema,
   ReminderSettingsUpdateSchema,
+  AssignableTeamRoleSchema,
   StoredInvoiceSchema,
+  TeamInviteAcceptSchema,
+  TeamMemberInviteSchema,
+  TeamMemberUpdateSchema,
 };
 
