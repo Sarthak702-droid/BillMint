@@ -50,6 +50,7 @@ const InvoiceForm = () => {
 
     const isBillOfSupply = documentType === "bill_of_supply";
     const hasValidUpi = isValidUpiId(upiId);
+    const isQrActive = hasValidUpi && currency === "INR" && totalAmount > 0;
 
     const formattedGrandTotal =
         currency === "INR"
@@ -219,7 +220,7 @@ const InvoiceForm = () => {
                     <span className="inline-flex items-center rounded-md border border-border bg-muted/60 px-2 py-0.5 font-medium text-foreground">
                         {taxModeBadge}
                     </span>
-                    {hasValidUpi && (
+                    {isQrActive && (
                         <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
                             <span
                                 className="h-1.5 w-1.5 rounded-full bg-emerald-500"

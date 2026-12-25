@@ -10,6 +10,7 @@ import { toast } from "@/components/ui/use-toast";
 import { BaseButton, FormInput, Subheading } from "@/app/components";
 
 // Contexts
+import { useChargesContext } from "@/contexts/ChargesContext";
 import { useTranslationContext } from "@/contexts/TranslationContext";
 
 // Helpers
@@ -17,10 +18,11 @@ import { saveBusinessProfile } from "@/lib/businessProfile";
 import { isValidUpiId } from "@/lib/indianStates";
 
 // Icons
-import { BookmarkCheck, Building2, CheckCircle2, QrCode } from "lucide-react";
+import { AlertCircle, BookmarkCheck, Building2, CheckCircle2, QrCode } from "lucide-react";
 
 const PaymentInformation = () => {
     const { _t } = useTranslationContext();
+    const { totalAmount, currency } = useChargesContext();
     const { control, getValues, setValue } = useFormContext();
 
     const upiId = useWatch({
@@ -32,6 +34,7 @@ const PaymentInformation = () => {
         control,
     });
     const hasValidUpi = isValidUpiId(upiId);
+    const qrReady = hasValidUpi && currency === "INR" && totalAmount > 0;
 
     const handleSaveDefault = async () => {
         const paymentInformation = getValues("details.paymentInformation");
@@ -83,12 +86,19 @@ const PaymentInformation = () => {
                             </p>
                         </div>
                     </div>
-                    {hasValidUpi && (
+                    {qrReady ? (
                         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300">
                             <CheckCircle2 className="h-3.5 w-3.5" />
-                            Valid UPI ID — QR ready
+                            UPI QR active on invoice
                         </span>
-                    )}
+                    ) : hasValidUpi ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
+                            <AlertCircle className="h-3.5 w-3.5" />
+                            {currency !== "INR"
+                                ? "Switch currency to INR for QR"
+                                : "Add item amount (> ₹0) to show QR"}
+                        </span>
+                    ) : null}
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2">
