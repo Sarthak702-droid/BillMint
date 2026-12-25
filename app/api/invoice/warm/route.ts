@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { getBrowser } from "@/services/invoice/server/browser";
-import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
+import { checkRateLimit, getClientKey, rateLimitResponse } from "@/lib/server/rateLimit";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -27,13 +27,7 @@ export async function GET(req: NextRequest) {
     const limited = await checkRateLimit(`warm:${getClientKey(req)}`, 30, 60_000);
 
     if (!limited.allowed) {
-        return NextResponse.json(
-            { error: "Too many requests" },
-            {
-                status: 429,
-                headers: { "Retry-After": String(limited.retryAfterSeconds) },
-            }
-        );
+        return rateLimitResponse(limited, "Too many requests");
     }
 
     try {

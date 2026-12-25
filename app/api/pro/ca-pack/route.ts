@@ -3,7 +3,7 @@ export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from "next/server";
 
-import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
+import { checkRateLimit, getClientKey, rateLimitResponse } from "@/lib/server/rateLimit";
 import { parseJsonBody } from "@/lib/server/validateRequest";
 import {
     CaPackRequestSchema,
@@ -22,15 +22,7 @@ export async function POST(req: NextRequest) {
         CA_PACK_RATE_WINDOW_MS
     );
     if (!limited.allowed) {
-        return NextResponse.json(
-            {
-                error: "Too many CA Pack requests. Please wait a moment and try again.",
-            },
-            {
-                status: 429,
-                headers: { "Retry-After": String(limited.retryAfterSeconds) },
-            }
-        );
+        return rateLimitResponse(limited, "Too many CA Pack requests. Please wait a moment and try again.");
     }
 
     const parsed = await parseJsonBody(

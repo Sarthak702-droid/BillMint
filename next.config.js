@@ -7,17 +7,17 @@ const cspDirectives = [
     "default-src 'self'",
     // Next.js App Router inline hydration scripts and JSON-LD scripts require 'unsafe-inline'
     // without per-request nonce middleware; dev HMR/source maps also need 'unsafe-eval'.
-    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'unsafe-inline' https://checkout.razorpay.com${isDev ? " 'unsafe-eval'" : ""}`,
     // Inline styles are used by Next.js, Radix UI, and dynamic invoice template styling.
     "style-src 'self' 'unsafe-inline'",
     // Embedded logos, signatures, and UPI QR codes use data:/blob: URLs.
-    "img-src 'self' data: blob:",
+    "img-src 'self' data: blob: https://cdn.razorpay.com",
     // next/font/google self-hosts fonts under 'self'; data: supports embedded font data URLs.
     "font-src 'self' data:",
     // Same-origin API routes, Vercel Analytics, and openexchangerates.org (useCurrencies.tsx).
-    "connect-src 'self' https://openexchangerates.org",
+    "connect-src 'self' https://openexchangerates.org https://api.razorpay.com https://lumberjack.razorpay.com",
     // FinalPdf.tsx previews generated PDFs via a blob: URL inside an <iframe>.
-    "frame-src 'self' blob:",
+    "frame-src 'self' blob: https://api.razorpay.com https://checkout.razorpay.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

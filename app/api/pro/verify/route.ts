@@ -9,7 +9,11 @@ import {
     resolvePlanTier,
 } from "@/lib/plans";
 import { verifyProLicenseKey } from "@/lib/server/proLicense";
-import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
+import {
+    checkRateLimit,
+    getClientKey,
+    rateLimitResponse,
+} from "@/lib/server/rateLimit";
 import { getSessionUserFromRequest } from "@/lib/server/requirePlan";
 import { parseJsonBody } from "@/lib/server/validateRequest";
 
@@ -28,16 +32,9 @@ export async function POST(req: NextRequest) {
         VERIFY_RATE_WINDOW_MS
     );
     if (!limited.allowed) {
-        return NextResponse.json(
-            {
-                ok: false,
-                valid: false,
-                error: "Too many verification attempts. Please try again shortly.",
-            },
-            {
-                status: 429,
-                headers: { "Retry-After": String(limited.retryAfterSeconds) },
-            }
+        return rateLimitResponse(
+            limited,
+            "Too many verification attempts. Please try again shortly."
         );
     }
 

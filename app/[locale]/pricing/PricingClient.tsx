@@ -8,6 +8,7 @@ import { Link } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
 import { useEntitlement } from "@/hooks/useEntitlement";
 import { formatPlanLabel, formatTierLabel, type ProPlanId } from "@/lib/proStore";
+import type { BillingCycle as OfferBillingCycle } from "@/lib/pricing";
 
 const ProModal = dynamic(
     () => import("@/app/components/modals/pro/ProModal"),
@@ -49,18 +50,28 @@ export default function PricingClient() {
     const [cycle, setCycle] = useState<BillingCycle>("yearly");
     const [modalOpen, setModalOpen] = useState(false);
     const [selectedPlan, setSelectedPlan] = useState<ProPlanId>("pro_yearly");
-    const [selectedTab, setSelectedTab] = useState<"waitlist" | "activate">(
-        "waitlist"
+    const [selectedCycle, setSelectedCycle] = useState<OfferBillingCycle>("yearly");
+    const [selectedTab, setSelectedTab] = useState<"checkout" | "waitlist" | "activate">(
+        "checkout"
     );
+
+    const openCheckout = (plan: ProPlanId, billingCycle: OfferBillingCycle) => {
+        setSelectedPlan(plan);
+        setSelectedCycle(billingCycle);
+        setSelectedTab("checkout");
+        setModalOpen(true);
+    };
 
     const openWaitlist = (plan: ProPlanId) => {
         setSelectedPlan(plan);
+        setSelectedCycle(plan === "founding_lifetime" ? "one_time" : cycle);
         setSelectedTab("waitlist");
         setModalOpen(true);
     };
 
     const openActivate = () => {
         setSelectedPlan("founding_lifetime");
+        setSelectedCycle("one_time");
         setSelectedTab("activate");
         setModalOpen(true);
     };
@@ -70,6 +81,25 @@ export default function PricingClient() {
         const intent = url.searchParams.get("billmintPro");
         if (intent === "activate") {
             openActivate();
+        } else if (intent?.startsWith("checkout:")) {
+            const [, intentPlan, intentCycle] = intent.split(":");
+            if (
+                intentPlan === "pro_monthly" || intentPlan === "pro_yearly" ||
+                intentPlan === "agency" || intentPlan === "founding_lifetime"
+            ) {
+                const resolvedCycle: OfferBillingCycle =
+                    intentCycle === "monthly" || intentCycle === "yearly" || intentCycle === "one_time"
+                        ? intentCycle
+                        : intentPlan === "founding_lifetime"
+                          ? "one_time"
+                          : intentPlan === "pro_monthly"
+                            ? "monthly"
+                            : "yearly";
+                if (resolvedCycle === "monthly") setCycle("monthly");
+                openCheckout(intentPlan, resolvedCycle);
+            } else {
+                return;
+            }
         } else if (
             intent === "pro_monthly" || intent === "pro_yearly" ||
             intent === "agency" || intent === "founding_lifetime"
@@ -243,20 +273,36 @@ export default function PricingClient() {
                             ))}
                         </ul>
 
-                        <Button
-                            type="button"
-                            variant="brand"
-                            onClick={() =>
-                                openWaitlist(
-                                    cycle === "yearly"
-                                        ? "pro_yearly"
-                                        : "pro_monthly"
-                                )
-                            }
-                            className="mt-8 w-full"
-                        >
-                            Join Pro Waitlist
-                        </Button>
+                        <div className="mt-8 space-y-2">
+                            <Button
+                                type="button"
+                                variant="brand"
+                                onClick={() =>
+                                    openCheckout(
+                                        cycle === "yearly"
+                                            ? "pro_yearly"
+                                            : "pro_monthly",
+                                        cycle
+                                    )
+                                }
+                                className="w-full"
+                            >
+                                Upgrade to Pro — {proPrice}{proSuffix}
+                            </Button>
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    openWaitlist(
+                                        cycle === "yearly"
+                                            ? "pro_yearly"
+                                            : "pro_monthly"
+                                    )
+                                }
+                                className="w-full py-1 text-center text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                            >
+                                Join Pro Waitlist
+                            </button>
+                        </div>
                     </section>
 
                     {/* Agency */}
@@ -298,14 +344,23 @@ export default function PricingClient() {
                             ))}
                         </ul>
 
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => openWaitlist("agency")}
-                            className="mt-8 w-full"
-                        >
-                            Join Agency Waitlist
-                        </Button>
+                        <div className="mt-8 space-y-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => openCheckout("agency", cycle)}
+                                className="w-full"
+                            >
+                                Upgrade to Agency — {agencyPrice}{agencySuffix}
+                            </Button>
+                            <button
+                                type="button"
+                                onClick={() => openWaitlist("agency")}
+                                className="w-full py-1 text-center text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                            >
+                                Join Agency Waitlist
+                            </button>
+                        </div>
                     </section>
                 </div>
 
@@ -334,9 +389,9 @@ export default function PricingClient() {
                         <Button
                             type="button"
                             variant="brand"
-                            onClick={() => openWaitlist("founding_lifetime")}
+                            onClick={() => openCheckout("founding_lifetime", "one_time")}
                         >
-                            Reserve Founding Spot
+                            Buy Founding Lifetime — ₹2,499
                         </Button>
                         <Button
                             type="button"
@@ -379,6 +434,7 @@ export default function PricingClient() {
                 open={modalOpen}
                 onOpenChange={setModalOpen}
                 defaultPlan={selectedPlan}
+                defaultBillingCycle={selectedCycle}
                 defaultTab={selectedTab}
             />
         </main>

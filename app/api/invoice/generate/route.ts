@@ -1,10 +1,10 @@
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 
 // Rate limiting
-import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
+import { checkRateLimit, getClientKey, rateLimitResponse } from "@/lib/server/rateLimit";
 
 // Services
 import { generatePdfService } from "@/services/invoice/server/generatePdfService";
@@ -19,13 +19,7 @@ export async function POST(req: NextRequest) {
         PDF_RATE_WINDOW_MS
     );
     if (!limited.allowed) {
-        return NextResponse.json(
-            { error: "Too many PDF requests. Please wait a moment and try again." },
-            {
-                status: 429,
-                headers: { "Retry-After": String(limited.retryAfterSeconds) },
-            }
-        );
+        return rateLimitResponse(limited, "Too many PDF requests. Please wait a moment and try again.");
     }
 
     const result = await generatePdfService(req);

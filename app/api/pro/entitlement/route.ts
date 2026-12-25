@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
+import {
+    buildRateLimitHeaders,
+    checkRateLimit,
+    getClientKey,
+    rateLimitResponse,
+} from "@/lib/server/rateLimit";
 import { resolveRequestEntitlement } from "@/lib/server/requirePlan";
 
 const ENTITLEMENT_RATE_LIMIT = 60;
@@ -13,13 +18,7 @@ export async function GET(req: NextRequest) {
         ENTITLEMENT_RATE_WINDOW_MS
     );
     if (!limited.allowed) {
-        return NextResponse.json(
-            { ok: false, error: "Too many entitlement checks. Please wait." },
-            {
-                status: 429,
-                headers: { "Retry-After": String(limited.retryAfterSeconds) },
-            }
-        );
+        return rateLimitResponse(limited, "Too many entitlement checks. Please wait.");
     }
 
     const entitlement = await resolveRequestEntitlement(req);
@@ -34,6 +33,7 @@ export async function GET(req: NextRequest) {
                 status: 503,
                 headers: {
                     "Cache-Control": "no-store",
+                ...buildRateLimitHeaders(limited),
                 },
             }
         );
@@ -48,6 +48,7 @@ export async function GET(req: NextRequest) {
             status: 200,
             headers: {
                 "Cache-Control": "no-store",
+                ...buildRateLimitHeaders(limited),
             },
         }
     );
