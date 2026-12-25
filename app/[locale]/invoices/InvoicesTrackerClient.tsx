@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useFormContext } from "react-hook-form";
 
@@ -19,8 +19,6 @@ import {
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
     Popover,
@@ -34,6 +32,13 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+    Tooltip,
+    TooltipContent,
+    TooltipProvider,
+    TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { toast } from "@/components/ui/use-toast";
 import {
     formatDate,
@@ -56,11 +61,13 @@ import {
     type EffectiveInvoiceStatus,
     type PaymentStatus,
 } from "@/lib/invoiceTracker";
+import { cn } from "@/lib/utils";
 import { useEntitlement } from "@/hooks/useEntitlement";
 import type { InvoiceType } from "@/types";
 import {
     AlertTriangle,
     Archive,
+    ArrowUpRight,
     BellRing,
     BookmarkPlus,
     Building2,
@@ -74,14 +81,18 @@ import {
     IndianRupee,
     Layers,
     LifeBuoy,
+    Loader2,
     MessageCircle,
     PieChart,
     Plus,
     Repeat,
     RotateCcw,
     Search,
+    ShieldCheck,
     Trash2,
+    User,
     Users,
+    X,
 } from "lucide-react";
 
 const ProModal = dynamic(
@@ -150,6 +161,178 @@ function formatOtherCurrencies(
     return extras.length > 0 ? `+ ${extras.join(", ")}` : null;
 }
 
+function AnimatedMoney({
+    value,
+    currency,
+    className,
+}: {
+    value: number;
+    currency?: string;
+    className?: string;
+}) {
+    const [displayValue, setDisplayValue] = useState(value);
+    const prevRef = useRef(value);
+
+    useEffect(() => {
+        const from = prevRef.current;
+        if (Math.abs(from - value) < 0.005) {
+            setDisplayValue(value);
+            prevRef.current = value;
+            return;
+        }
+        if (
+            typeof window !== "undefined" &&
+            window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+        ) {
+            setDisplayValue(value);
+            prevRef.current = value;
+            return;
+        }
+
+        const duration = 320;
+        const startTime = performance.now();
+        let rafId = 0;
+
+        const tick = (now: number) => {
+            const elapsed = now - startTime;
+            const progress = Math.min(elapsed / duration, 1);
+            const eased = 1 - Math.pow(1 - progress, 3);
+            setDisplayValue(from + (value - from) * eased);
+            if (progress < 1) {
+                rafId = window.requestAnimationFrame(tick);
+            } else {
+                setDisplayValue(value);
+                prevRef.current = value;
+            }
+        };
+
+        rafId = window.requestAnimationFrame(tick);
+        return () => {
+            window.cancelAnimationFrame(rafId);
+            prevRef.current = value;
+        };
+    }, [value]);
+
+    return (
+        <span className={cn("tabular-nums", className)}>
+            {formatMoney(displayValue, currency)}
+        </span>
+    );
+}
+
+const AVATAR_TONES = [
+    "bg-emerald-500/12 text-emerald-700 border-emerald-500/20 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-400/20",
+    "bg-sky-500/12 text-sky-700 border-sky-500/20 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-400/20",
+    "bg-indigo-500/12 text-indigo-700 border-indigo-500/20 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-400/20",
+    "bg-violet-500/12 text-violet-700 border-violet-500/20 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-400/20",
+    "bg-amber-500/12 text-amber-700 border-amber-500/20 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/20",
+    "bg-rose-500/12 text-rose-700 border-rose-500/20 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-400/20",
+];
+
+function ClientAvatar({ name }: { name?: string }) {
+    const trimmed = name?.trim() ?? "";
+    if (!trimmed) {
+        return (
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/60 text-muted-foreground">
+                <User className="h-3.5 w-3.5" />
+            </div>
+        );
+    }
+
+    const parts = trimmed.split(/\s+/).filter(Boolean);
+    const initials =
+        parts.length >= 2
+            ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+            : trimmed.slice(0, 2).toUpperCase();
+    let hash = 0;
+    for (let i = 0; i < trimmed.length; i++) {
+        hash = (hash * 31 + trimmed.charCodeAt(i)) % AVATAR_TONES.length;
+    }
+
+    return (
+        <div
+            aria-hidden="true"
+            className={cn(
+                "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-[11px] font-semibold tracking-tight",
+                AVATAR_TONES[Math.abs(hash) % AVATAR_TONES.length]
+            )}
+        >
+            {initials}
+        </div>
+    );
+}
+
+const ROW_ACCENT: Record<EffectiveInvoiceStatus, string> = {
+    overdue: "border-l-rose-500/80 dark:border-l-rose-500/70",
+    unpaid: "border-l-amber-500/70 dark:border-l-amber-400/60",
+    partial: "border-l-sky-500/70 dark:border-l-sky-400/60",
+    paid: "border-l-emerald-500/40 hover:border-l-emerald-500",
+    draft: "border-l-slate-300 dark:border-l-slate-700",
+};
+
+function ToolDockButton({
+    icon: Icon,
+    label,
+    badge,
+    prefix,
+    iconTone = "text-emerald-600 dark:text-emerald-400",
+    disabled,
+    onClick,
+}: {
+    icon: typeof BellRing;
+    label: string;
+    badge?: "Pro" | "Agency";
+    prefix?: "Sign in";
+    iconTone?: string;
+    disabled?: boolean;
+    onClick: () => void;
+}) {
+    return (
+        <button
+            type="button"
+            disabled={disabled}
+            onClick={onClick}
+            className={cn(
+                "tracker-press group inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border/70 bg-background/70 px-2.5 text-xs font-medium text-foreground/90 backdrop-blur-sm",
+                "hover:border-emerald-500/35 hover:bg-accent/70 hover:text-foreground hover:shadow-sm",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+                "disabled:pointer-events-none disabled:opacity-45"
+            )}
+        >
+            <Icon
+                className={cn(
+                    "h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:scale-110",
+                    iconTone
+                )}
+            />
+            {prefix ? (
+                <>
+                    <span className="text-muted-foreground">{prefix}</span>
+                    <span className="text-muted-foreground/60">·</span>
+                    <span className="whitespace-nowrap">{label}</span>
+                </>
+            ) : (
+                <span className="whitespace-nowrap">{label}</span>
+            )}
+            {badge && (
+                <>
+                    <span className="sr-only"> · </span>
+                    <span
+                        className={cn(
+                            "ml-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none tracking-wide",
+                            badge === "Agency"
+                                ? "bg-amber-500/12 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+                                : "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                        )}
+                    >
+                        {badge}
+                    </span>
+                </>
+            )}
+        </button>
+    );
+}
+
 function DueHint({ invoice }: { invoice: InvoiceType }) {
     const status = getEffectiveStatus(invoice);
     if (status === "paid") {
@@ -167,7 +350,8 @@ function DueHint({ invoice }: { invoice: InvoiceType }) {
     const overdueDays = getDaysOverdue(invoice);
     if (overdueDays > 0) {
         return (
-            <span className="text-xs font-medium text-rose-600 dark:text-rose-400">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 dark:text-rose-400">
+                <span className="tracker-live-dot h-1.5 w-1.5 rounded-full bg-rose-500" />
                 {overdueDays} {overdueDays === 1 ? "day" : "days"} overdue
             </span>
         );
@@ -236,6 +420,8 @@ function PartialPaymentPopover({
         }
     };
 
+    const quickSplits = total > 0 ? [0.25, 0.5, 0.75] : [];
+
     return (
         <Popover open={open} onOpenChange={handleOpenChange}>
             <PopoverTrigger asChild>
@@ -243,20 +429,21 @@ function PartialPaymentPopover({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-8 px-2.5 text-xs"
+                    className="tracker-press h-8 border-border/80 bg-background/60 px-2.5 text-xs hover:border-sky-500/40 hover:bg-sky-50 hover:text-sky-700 dark:hover:bg-sky-950/40 dark:hover:text-sky-300"
                 >
                     <PieChart className="mr-1 h-3.5 w-3.5" />
                     Partial
                 </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-64 p-3" align="end">
-                <form onSubmit={handleSubmit} className="space-y-2.5">
+            <PopoverContent className="w-64 p-3.5" align="end">
+                <form onSubmit={handleSubmit} className="space-y-3">
                     <div>
                         <p className="text-xs font-semibold text-foreground">
                             Record partial payment
                         </p>
-                        <p className="text-[11px] text-muted-foreground">
-                            Invoice total: {formatMoney(total, invoice.details.currency)}
+                        <p className="text-[11px] text-muted-foreground tabular-nums">
+                            Invoice total:{" "}
+                            {formatMoney(total, invoice.details.currency)}
                         </p>
                     </div>
                     <Input
@@ -267,9 +454,30 @@ function PartialPaymentPopover({
                         placeholder="Amount received"
                         value={value}
                         onChange={(e) => setValue(e.target.value)}
-                        className="h-8 text-sm"
+                        className="h-8.5 text-sm tabular-nums"
                     />
-                    <div className="flex justify-end gap-1.5">
+                    {quickSplits.length > 0 && (
+                        <div className="flex items-center gap-1.5">
+                            {quickSplits.map((ratio) => (
+                                <button
+                                    key={ratio}
+                                    type="button"
+                                    onClick={() =>
+                                        setValue(
+                                            String(
+                                                Math.round(total * ratio * 100) /
+                                                    100
+                                            )
+                                        )
+                                    }
+                                    className="tracker-press flex-1 rounded-md border border-border/80 bg-muted/40 py-1 text-[10px] font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-accent hover:text-foreground"
+                                >
+                                    {Math.round(ratio * 100)}%
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    <div className="flex justify-end gap-1.5 pt-0.5">
                         <Button
                             type="button"
                             variant="ghost"
@@ -283,7 +491,7 @@ function PartialPaymentPopover({
                             type="submit"
                             variant="brand"
                             size="sm"
-                            className="h-7 text-xs"
+                            className="tracker-press h-7 text-xs"
                         >
                             Save
                         </Button>
@@ -317,7 +525,12 @@ export default function InvoicesTrackerClient() {
     const [search, setSearch] = useState("");
     const [sortBy, setSortBy] = useState<SortOption>("overdue_first");
     const [selectedCurrency, setSelectedCurrency] = useState<string>("INR");
-    const { isPro: proActive, isAgency, authenticated, boundUserId } = useEntitlement();
+    const {
+        isPro: proActive,
+        isAgency,
+        authenticated,
+        boundUserId,
+    } = useEntitlement();
     const [proModalOpen, setProModalOpen] = useState(false);
     const [caPackOpen, setCaPackOpen] = useState(false);
     const [recurringOpen, setRecurringOpen] = useState(false);
@@ -327,7 +540,9 @@ export default function InvoicesTrackerClient() {
     const [acceptInviteOpen, setAcceptInviteOpen] = useState(false);
     const [bulkCaPackOpen, setBulkCaPackOpen] = useState(false);
     const [supportOpen, setSupportOpen] = useState(false);
-    const [pendingDeleteInvoice, setPendingDeleteInvoice] = useState<string | null>(null);
+    const [pendingDeleteInvoice, setPendingDeleteInvoice] = useState<
+        string | null
+    >(null);
     const [dayKey, setDayKey] = useState(() => getLocalDayKey());
 
     useEffect(() => {
@@ -345,15 +560,10 @@ export default function InvoicesTrackerClient() {
         };
     }, []);
 
-
-
-    const summary = useMemo(
-        () => {
-            void dayKey;
-            return computeTrackerSummary(savedInvoices);
-        },
-        [savedInvoices, dayKey]
-    );
+    const summary = useMemo(() => {
+        void dayKey;
+        return computeTrackerSummary(savedInvoices);
+    }, [savedInvoices, dayKey]);
 
     const activeCurrency = summary.byCurrency[selectedCurrency]
         ? selectedCurrency
@@ -367,26 +577,23 @@ export default function InvoicesTrackerClient() {
         totalOverdue: 0,
     };
 
-    const indexed = useMemo(
-        () => {
-            void dayKey;
-            return savedInvoices.map((invoice, index) => ({
-                invoice,
-                index,
-                effective: getEffectiveStatus(invoice),
-                stored: getStoredPaymentStatus(invoice),
-                overdueDays: getDaysOverdue(invoice),
-                total: getInvoiceTotal(invoice),
-                paid: getPaidAmount(invoice),
-                outstanding: getOutstandingAmount(invoice),
-                savedAtMs: invoice.details.savedAtMs ?? index,
-                dueMs:
-                    parseInvoiceDate(invoice.details.dueDate)?.getTime() ??
-                    Number.MAX_SAFE_INTEGER,
-            }));
-        },
-        [savedInvoices, dayKey]
-    );
+    const indexed = useMemo(() => {
+        void dayKey;
+        return savedInvoices.map((invoice, index) => ({
+            invoice,
+            index,
+            effective: getEffectiveStatus(invoice),
+            stored: getStoredPaymentStatus(invoice),
+            overdueDays: getDaysOverdue(invoice),
+            total: getInvoiceTotal(invoice),
+            paid: getPaidAmount(invoice),
+            outstanding: getOutstandingAmount(invoice),
+            savedAtMs: invoice.details.savedAtMs ?? index,
+            dueMs:
+                parseInvoiceDate(invoice.details.dueDate)?.getTime() ??
+                Number.MAX_SAFE_INTEGER,
+        }));
+    }, [savedInvoices, dayKey]);
 
     const filteredAndSorted = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -435,11 +642,31 @@ export default function InvoicesTrackerClient() {
         return sorted;
     }, [indexed, filter, search, sortBy]);
 
-    const filterTabs: { id: FilterTab; label: string; count: number }[] = [
+    const filterTabs: {
+        id: FilterTab;
+        label: string;
+        count: number;
+        dot?: string;
+    }[] = [
         { id: "all", label: "All", count: summary.totalCount },
-        { id: "overdue", label: "Overdue", count: summary.overdueCount },
-        { id: "unpaid", label: "Unpaid", count: summary.unpaidCount },
-        { id: "partial", label: "Partial", count: summary.partialCount },
+        {
+            id: "overdue",
+            label: "Overdue",
+            count: summary.overdueCount,
+            dot: summary.overdueCount > 0 ? "bg-rose-500" : undefined,
+        },
+        {
+            id: "unpaid",
+            label: "Unpaid",
+            count: summary.unpaidCount,
+            dot: summary.unpaidCount > 0 ? "bg-amber-500" : undefined,
+        },
+        {
+            id: "partial",
+            label: "Partial",
+            count: summary.partialCount,
+            dot: summary.partialCount > 0 ? "bg-sky-500" : undefined,
+        },
         { id: "paid", label: "Paid", count: summary.paidCount },
         { id: "draft", label: "Draft", count: summary.draftCount },
     ];
@@ -459,7 +686,8 @@ export default function InvoicesTrackerClient() {
             toast({
                 variant: "destructive",
                 title: "Could not save invoice",
-                description: res.error ?? "Please check browser storage permissions.",
+                description:
+                    res.error ?? "Please check browser storage permissions.",
             });
         }
     };
@@ -521,7 +749,8 @@ export default function InvoicesTrackerClient() {
         if (!url) {
             toast({
                 title: "No payment due",
-                description: "Reminders are only available for invoices with an outstanding balance.",
+                description:
+                    "Reminders are only available for invoices with an outstanding balance.",
             });
             return;
         }
@@ -553,509 +782,1133 @@ export default function InvoicesTrackerClient() {
         "totalBilled"
     );
 
+    const billedBase = Math.max(activeTotals.totalBilled, 0);
+    const collectedPct =
+        billedBase > 0
+            ? Math.min(100, Math.round((activeTotals.totalCollected / billedBase) * 100))
+            : summary.totalCount > 0 && summary.paidCount === summary.totalCount
+              ? 100
+              : 0;
+    const overduePct =
+        billedBase > 0
+            ? Math.min(100, Math.round((activeTotals.totalOverdue / billedBase) * 100))
+            : 0;
+    const outstandingPct =
+        billedBase > 0
+            ? Math.min(100, Math.round((activeTotals.totalOutstanding / billedBase) * 100))
+            : 0;
+    const pendingNotOverduePct = Math.max(0, outstandingPct - overduePct);
+
+    const hasActiveFilter = filter !== "all" || search.trim().length > 0;
+
     return (
-        <main className="min-h-[calc(100dvh-8rem)] bg-background py-8 pb-24 md:py-10">
-            <div className="container max-w-6xl space-y-6">
-                {/* Header */}
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                                Invoice Tracker
-                            </h1>
-                            {proActive ? (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                    <Crown className="h-3 w-3" />
-                                    {isAgency ? "Agency Active" : "Pro Active"}
-                                </span>
-                            ) : (
-                                <button
-                                    type="button"
-                                    onClick={() => setProModalOpen(true)}
-                                    className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-accent px-2.5 py-0.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-900 dark:text-emerald-300 dark:hover:bg-emerald-950"
-                                >
-                                    <Crown className="h-3 w-3" />
-                                    Pro Preview · Activate
-                                </button>
-                            )}
-                        </div>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            Track Paid, Unpaid, Partial, and Overdue invoices stored
-                            privately with AES-256 local encryption.
-                        </p>
-                    </div>
+        <TooltipProvider delayDuration={180}>
+            <main className="relative min-h-[calc(100dvh-8rem)] overflow-x-clip bg-background py-7 pb-24 md:py-10">
+                {/* Subtle ambient glow */}
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-24 left-1/2 h-72 w-[min(92vw,58rem)] -translate-x-1/2 rounded-full bg-emerald-500/[0.06] blur-3xl dark:bg-emerald-400/[0.07]"
+                />
 
-                    <div className="flex flex-wrap items-center gap-2">
-                        {summary.currencies.length > 1 && (
-                            <Select
-                                value={activeCurrency}
-                                onValueChange={setSelectedCurrency}
-                            >
-                                <SelectTrigger className="h-9 w-24">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {summary.currencies.map((cur) => (
-                                        <SelectItem key={cur} value={cur}>
-                                            {cur}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        )}
-                        {proActive && authenticated ? (
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={cloudSyncStatus === "syncing"}
-                                onClick={() => {
-                                    void syncNow().then((res) => {
-                                        if (res.ok) {
-                                            toast({
-                                                title: "Cloud Sync complete",
-                                                description: `${res.invoices.length} invoice${res.invoices.length === 1 ? "" : "s"} synced across devices.`,
-                                            });
-                                        } else {
-                                            toast({
-                                                variant: "destructive",
-                                                title: "Cloud Sync failed",
-                                                description: res.error,
-                                            });
-                                        }
-                                    });
-                                }}
-                                title={
-                                    cloudSyncError
-                                        ? cloudSyncError
-                                        : lastSyncedAt
-                                          ? `Last synced at ${new Date(lastSyncedAt).toLocaleTimeString()}`
-                                          : "Sync invoices across laptop & phone"
-                                }
-                            >
-                                {cloudSyncStatus === "error" ? (
-                                    <CloudOff className="mr-1.5 h-4 w-4 text-destructive" />
-                                ) : (
-                                    <Cloud
-                                        className={`mr-1.5 h-4 w-4 ${
-                                            cloudSyncStatus === "syncing"
-                                                ? "animate-pulse text-emerald-600"
-                                                : "text-emerald-600 dark:text-emerald-400"
-                                        }`}
-                                    />
-                                )}
-                                {cloudSyncStatus === "syncing"
-                                    ? "Syncing…"
-                                    : cloudSyncStatus === "synced"
-                                      ? "Synced"
-                                      : "Sync Now"}
-                            </Button>
-                        ) : (
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setProModalOpen(true)}
-                            >
-                                <Cloud className="mr-1.5 h-4 w-4 text-muted-foreground" />
-                                {proActive ? "Sign in to Sync" : "Cloud Sync · Pro"}
-                            </Button>
-                        )}
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                                if (isAgency && authenticated) {
-                                    setSupportOpen(true);
-                                } else {
-                                    setProModalOpen(true);
-                                }
-                            }}
-                        >
-                            <LifeBuoy className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                            {isAgency && authenticated
-                                ? "Priority Support"
-                                : isAgency
-                                  ? "Sign in · Support"
-                                  : "Support · Agency"}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                                if (isAgency && authenticated) {
-                                    setTeamOpen(true);
-                                } else {
-                                    setProModalOpen(true);
-                                }
-                            }}
-                        >
-                            <Users className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                            {isAgency && authenticated
-                                ? "Team"
-                                : isAgency
-                                  ? "Sign in · Team"
-                                  : "Team · Agency"}
-                        </Button>
-                        {authenticated && !isAgency && boundUserId && (
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setAcceptInviteOpen(true)}
-                            >
-                                <Users className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                                Join Team
-                            </Button>
-                        )}
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                                if (isAgency && authenticated) {
-                                    setBrandsOpen(true);
-                                } else {
-                                    setProModalOpen(true);
-                                }
-                            }}
-                        >
-                            <Building2 className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                            {isAgency && authenticated
-                                ? "Brands"
-                                : isAgency
-                                  ? "Sign in · Brands"
-                                  : "Brands · Agency"}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                                if (proActive && authenticated) {
-                                    setRemindersOpen(true);
-                                } else {
-                                    setProModalOpen(true);
-                                }
-                            }}
-                        >
-                            <BellRing className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                            {proActive && authenticated
-                                ? "Reminders"
-                                : proActive
-                                  ? "Sign in · Reminders"
-                                  : "Reminders · Pro"}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                                if (proActive && authenticated) {
-                                    setRecurringOpen(true);
-                                } else {
-                                    setProModalOpen(true);
-                                }
-                            }}
-                        >
-                            <Repeat className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                            {proActive && authenticated
-                                ? "Recurring"
-                                : proActive
-                                  ? "Sign in · Recurring"
-                                  : "Recurring · Pro"}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                                if (isAgency && authenticated) {
-                                    setBulkCaPackOpen(true);
-                                } else {
-                                    setProModalOpen(true);
-                                }
-                            }}
-                        >
-                            <Layers className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                            {isAgency && authenticated
-                                ? "Bulk CA Pack"
-                                : isAgency
-                                  ? "Sign in · Bulk Pack"
-                                  : "Bulk Pack · Agency"}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={savedInvoices.length === 0}
-                            onClick={() => setCaPackOpen(true)}
-                        >
-                            <Archive className="mr-1.5 h-4 w-4" />
-                            CA Zip Pack
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => void handleSaveActiveForm()}
-                        >
-                            <BookmarkPlus className="mr-1.5 h-4 w-4" />
-                            Save Current Draft
-                        </Button>
-                        <NewInvoiceAlert onConfirm={handleCreateNew}>
-                            <Button type="button" variant="brand" size="sm">
-                                <Plus className="mr-1.5 h-4 w-4" />
-                                New Invoice
-                            </Button>
-                        </NewInvoiceAlert>
-                    </div>
-                </div>
-
-                {/* KPI Summary Cards */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                Outstanding
-                            </CardTitle>
-                            <Clock className="h-4 w-4 text-amber-600" />
-                        </CardHeader>
-                        <CardContent>
-                            <p className="text-2xl font-bold tabular-nums text-foreground">
-                                {formatMoney(
-                                    activeTotals.totalOutstanding,
-                                    activeCurrency
-                                )}
-                            </p>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                                {summary.unpaidCount +
-                                    summary.partialCount +
-                                    summary.overdueCount}{" "}
-                                awaiting payment
-                                {extraOutstanding ? ` · ${extraOutstanding}` : ""}
-                            </p>
-                        </CardContent>
-                    </Card>
-
-                    <Card
-                        className={
-                            summary.overdueCount > 0
-                                ? "border-rose-200 dark:border-rose-900/70"
-                                : undefined
-                        }
+                <div className="container relative max-w-6xl space-y-5 md:space-y-6">
+                    {/* Hero Header + Primary Actions */}
+                    <div
+                        className="tracker-enter flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between"
+                        style={{ animationDelay: "0ms" }}
                     >
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                Overdue
-                            </CardTitle>
-                            <AlertTriangle
-                                className={`h-4 w-4 ${
-                                    summary.overdueCount > 0
-                                        ? "text-rose-600"
-                                        : "text-muted-foreground"
-                                }`}
-                            />
-                        </CardHeader>
-                        <CardContent>
-                            <p
-                                className={`text-2xl font-bold tabular-nums ${
-                                    summary.overdueCount > 0
-                                        ? "text-rose-600 dark:text-rose-400"
-                                        : "text-foreground"
-                                }`}
-                            >
-                                {formatMoney(
-                                    activeTotals.totalOverdue,
-                                    activeCurrency
-                                )}
-                            </p>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                                {summary.overdueCount}{" "}
-                                {summary.overdueCount === 1 ? "invoice" : "invoices"} past due
-                                {extraOverdue ? ` · ${extraOverdue}` : ""}
-                            </p>
-                        </CardContent>
-                    </Card>
-
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                Collected
-                            </CardTitle>
-                            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                        </CardHeader>
-                        <CardContent>
-                            <p className="text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                                {formatMoney(
-                                    activeTotals.totalCollected,
-                                    activeCurrency
-                                )}
-                            </p>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                                {summary.paidCount} paid · {summary.partialCount} partial
-                                {extraCollected ? ` · ${extraCollected}` : ""}
-                            </p>
-                        </CardContent>
-                    </Card>
-
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                Total Billed
-                            </CardTitle>
-                            <IndianRupee className="h-4 w-4 text-muted-foreground" />
-                        </CardHeader>
-                        <CardContent>
-                            <p className="text-2xl font-bold tabular-nums text-foreground">
-                                {formatMoney(
-                                    activeTotals.totalBilled,
-                                    activeCurrency
-                                )}
-                            </p>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                                {summary.totalCount} saved{" "}
-                                {summary.totalCount === 1 ? "invoice" : "invoices"}
-                                {extraBilled ? ` · ${extraBilled}` : ""}
-                            </p>
-                        </CardContent>
-                    </Card>
-                </div>
-
-                {/* Filters + Search */}
-                <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
-                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                        <div className="flex flex-wrap gap-1.5">
-                            {filterTabs.map((tab) => (
-                                <button
-                                    key={tab.id}
-                                    type="button"
-                                    onClick={() => setFilter(tab.id)}
-                                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                                        filter === tab.id
-                                            ? "border-emerald-600 bg-emerald-600 text-white"
-                                            : "border-border bg-background text-muted-foreground hover:text-foreground"
-                                    }`}
-                                >
-                                    <span>{tab.label}</span>
-                                    <span
-                                        className={`rounded-full px-1.5 py-0.2 text-[10px] ${
-                                            filter === tab.id
-                                                ? "bg-white/20 text-white"
-                                                : "bg-muted text-foreground"
-                                        }`}
-                                    >
-                                        {tab.count}
+                        <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                                <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+                                    Invoice Tracker
+                                </h1>
+                                {proActive ? (
+                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 shadow-sm dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                        <span className="tracker-live-dot h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                                        <Crown className="h-3 w-3" />
+                                        {isAgency ? "Agency Active" : "Pro Active"}
                                     </span>
-                                </button>
-                            ))}
-                        </div>
-
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                            <div className="relative w-full sm:w-64">
-                                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                                <Input
-                                    value={search}
-                                    onChange={(e) => setSearch(e.target.value)}
-                                    placeholder="Search #invoice, client, GSTIN…"
-                                    className="h-9 pl-8 text-sm"
-                                />
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={() => setProModalOpen(true)}
+                                        className="tracker-press inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-accent px-2.5 py-0.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-950"
+                                    >
+                                        <Crown className="h-3 w-3" />
+                                        Pro Preview · Activate
+                                    </button>
+                                )}
                             </div>
-
-                            <Select
-                                value={sortBy}
-                                onValueChange={(v) => setSortBy(v as SortOption)}
-                            >
-                                <SelectTrigger className="h-9 w-full sm:w-44">
-                                    <SelectValue placeholder="Sort by" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="overdue_first">
-                                        Overdue First
-                                    </SelectItem>
-                                    <SelectItem value="due_soon">
-                                        Due Date (Soonest)
-                                    </SelectItem>
-                                    <SelectItem value="amount_desc">
-                                        Amount (High → Low)
-                                    </SelectItem>
-                                    <SelectItem value="updated">
-                                        Recently Saved
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+                                <span>
+                                    Manage Paid, Unpaid, Partial &amp; Overdue invoices in one place.
+                                </span>
+                                <span className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-card/70 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                    <ShieldCheck className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                                    AES-256 local encryption
+                                </span>
+                            </div>
                         </div>
-                    </div>
 
-                    {/* Loading / Empty State */}
-                    {!savedInvoicesLoaded ? (
-                        <div className="space-y-3 py-4" aria-busy="true">
-                            <Skeleton className="h-14 w-full rounded-lg" />
-                            <Skeleton className="h-14 w-full rounded-lg" />
-                            <Skeleton className="h-14 w-full rounded-lg" />
-                        </div>
-                    ) : savedInvoices.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border px-4 py-14 text-center">
-                            <FileText className="h-10 w-10 text-muted-foreground" />
-                            <h2 className="mt-3 text-base font-semibold text-foreground">
-                                No saved invoices yet
-                            </h2>
-                            <p className="mt-1 max-w-md text-sm text-muted-foreground">
-                                Save your active invoice from the builder (or click &ldquo;Save
-                                Current Draft&rdquo; above) to track Paid, Unpaid, and Overdue
-                                balances.
-                            </p>
-                            <div className="mt-5 flex flex-wrap justify-center gap-2">
+                        {/* Primary Controls Row */}
+                        <div className="flex flex-wrap items-center gap-2">
+                            {summary.currencies.length > 1 && (
+                                <Select
+                                    value={activeCurrency}
+                                    onValueChange={setSelectedCurrency}
+                                >
+                                    <SelectTrigger className="h-9 w-24 rounded-lg border-border/80 bg-card/80">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {summary.currencies.map((cur) => (
+                                            <SelectItem key={cur} value={cur}>
+                                                {cur}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            )}
+
+                            {proActive && authenticated ? (
                                 <Button
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => void handleSaveActiveForm()}
+                                    disabled={cloudSyncStatus === "syncing"}
+                                    className="tracker-press h-9 border-border/80 bg-card/80 hover:border-emerald-500/40"
+                                    onClick={() => {
+                                        void syncNow().then((res) => {
+                                            if (res.ok) {
+                                                toast({
+                                                    title: "Cloud Sync complete",
+                                                    description: `${res.invoices.length} invoice${res.invoices.length === 1 ? "" : "s"} synced across devices.`,
+                                                });
+                                            } else {
+                                                toast({
+                                                    variant: "destructive",
+                                                    title: "Cloud Sync failed",
+                                                    description: res.error,
+                                                });
+                                            }
+                                        });
+                                    }}
+                                    title={
+                                        cloudSyncError
+                                            ? cloudSyncError
+                                            : lastSyncedAt
+                                              ? `Last synced at ${new Date(lastSyncedAt).toLocaleTimeString()}`
+                                              : "Sync invoices across laptop & phone"
+                                    }
                                 >
-                                    <BookmarkPlus className="mr-1.5 h-4 w-4" />
-                                    Save Current Draft
+                                    {cloudSyncStatus === "error" ? (
+                                        <CloudOff className="mr-1.5 h-4 w-4 text-destructive" />
+                                    ) : cloudSyncStatus === "syncing" ? (
+                                        <Loader2 className="mr-1.5 h-4 w-4 animate-spin text-emerald-600 dark:text-emerald-400" />
+                                    ) : (
+                                        <Cloud className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                                    )}
+                                    {cloudSyncStatus === "syncing"
+                                        ? "Syncing…"
+                                        : cloudSyncStatus === "synced"
+                                          ? "Synced"
+                                          : "Sync Now"}
                                 </Button>
-                                <Button asChild variant="brand" size="sm">
-                                    <Link href="/">Go to Invoice Builder</Link>
+                            ) : (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="tracker-press h-9 border-border/80 bg-card/80"
+                                    onClick={() => setProModalOpen(true)}
+                                >
+                                    <Cloud className="mr-1.5 h-4 w-4 text-muted-foreground" />
+                                    {proActive
+                                        ? "Sign in to Sync"
+                                        : "Cloud Sync · Pro"}
                                 </Button>
+                            )}
+
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="tracker-press h-9 border-border/80 bg-card/80 hover:border-emerald-500/40"
+                                onClick={() => void handleSaveActiveForm()}
+                            >
+                                <BookmarkPlus className="mr-1.5 h-4 w-4" />
+                                Save Current Draft
+                            </Button>
+
+                            <NewInvoiceAlert onConfirm={handleCreateNew}>
+                                <Button
+                                    type="button"
+                                    variant="brand"
+                                    size="sm"
+                                    className="tracker-press tracker-cta-shimmer h-9 px-4 font-semibold shadow-sm shadow-emerald-600/25 hover:shadow-md hover:shadow-emerald-600/30"
+                                >
+                                    <Plus className="mr-1.5 h-4 w-4" />
+                                    New Invoice
+                                </Button>
+                            </NewInvoiceAlert>
+                        </div>
+                    </div>
+
+                    {/* Organized Workspace & Tools Dock */}
+                    <div
+                        className="tracker-enter rounded-2xl border border-border/80 bg-card/75 px-3.5 py-2.5 shadow-card backdrop-blur-sm"
+                        style={{ animationDelay: "60ms" }}
+                    >
+                        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+                                {/* Automation Group */}
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75">
+                                        Automation
+                                    </span>
+                                    <ToolDockButton
+                                        icon={BellRing}
+                                        label="Reminders"
+                                        prefix={
+                                            proActive && !authenticated
+                                                ? "Sign in"
+                                                : undefined
+                                        }
+                                        badge={!proActive ? "Pro" : undefined}
+                                        onClick={() => {
+                                            if (proActive && authenticated) {
+                                                setRemindersOpen(true);
+                                            } else {
+                                                setProModalOpen(true);
+                                            }
+                                        }}
+                                    />
+                                    <ToolDockButton
+                                        icon={Repeat}
+                                        label="Recurring"
+                                        prefix={
+                                            proActive && !authenticated
+                                                ? "Sign in"
+                                                : undefined
+                                        }
+                                        badge={!proActive ? "Pro" : undefined}
+                                        onClick={() => {
+                                            if (proActive && authenticated) {
+                                                setRecurringOpen(true);
+                                            } else {
+                                                setProModalOpen(true);
+                                            }
+                                        }}
+                                    />
+                                </div>
+
+                                <div
+                                    aria-hidden="true"
+                                    className="hidden h-5 w-px bg-border/80 sm:block"
+                                />
+
+                                {/* Exports Group */}
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75">
+                                        Exports
+                                    </span>
+                                    <ToolDockButton
+                                        icon={Archive}
+                                        label="CA Zip Pack"
+                                        iconTone="text-sky-600 dark:text-sky-400"
+                                        disabled={savedInvoices.length === 0}
+                                        onClick={() => setCaPackOpen(true)}
+                                    />
+                                    <ToolDockButton
+                                        icon={Layers}
+                                        label={
+                                            isAgency && authenticated
+                                                ? "Bulk CA Pack"
+                                                : "Bulk Pack"
+                                        }
+                                        prefix={
+                                            isAgency && !authenticated
+                                                ? "Sign in"
+                                                : undefined
+                                        }
+                                        badge={!isAgency ? "Agency" : undefined}
+                                        iconTone="text-amber-600 dark:text-amber-400"
+                                        onClick={() => {
+                                            if (isAgency && authenticated) {
+                                                setBulkCaPackOpen(true);
+                                            } else {
+                                                setProModalOpen(true);
+                                            }
+                                        }}
+                                    />
+                                </div>
+
+                                <div
+                                    aria-hidden="true"
+                                    className="hidden h-5 w-px bg-border/80 sm:block"
+                                />
+
+                                {/* Workspace Group */}
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75">
+                                        Workspace
+                                    </span>
+                                    <ToolDockButton
+                                        icon={Building2}
+                                        label="Brands"
+                                        prefix={
+                                            isAgency && !authenticated
+                                                ? "Sign in"
+                                                : undefined
+                                        }
+                                        badge={!isAgency ? "Agency" : undefined}
+                                        onClick={() => {
+                                            if (isAgency && authenticated) {
+                                                setBrandsOpen(true);
+                                            } else {
+                                                setProModalOpen(true);
+                                            }
+                                        }}
+                                    />
+                                    <ToolDockButton
+                                        icon={Users}
+                                        label="Team"
+                                        prefix={
+                                            isAgency && !authenticated
+                                                ? "Sign in"
+                                                : undefined
+                                        }
+                                        badge={!isAgency ? "Agency" : undefined}
+                                        onClick={() => {
+                                            if (isAgency && authenticated) {
+                                                setTeamOpen(true);
+                                            } else {
+                                                setProModalOpen(true);
+                                            }
+                                        }}
+                                    />
+                                    {authenticated && !isAgency && boundUserId && (
+                                        <ToolDockButton
+                                            icon={Users}
+                                            label="Join Team"
+                                            onClick={() =>
+                                                setAcceptInviteOpen(true)
+                                            }
+                                        />
+                                    )}
+                                    <ToolDockButton
+                                        icon={LifeBuoy}
+                                        label={
+                                            isAgency && authenticated
+                                                ? "Priority Support"
+                                                : "Support"
+                                        }
+                                        prefix={
+                                            isAgency && !authenticated
+                                                ? "Sign in"
+                                                : undefined
+                                        }
+                                        badge={!isAgency ? "Agency" : undefined}
+                                        iconTone="text-indigo-600 dark:text-indigo-400"
+                                        onClick={() => {
+                                            if (isAgency && authenticated) {
+                                                setSupportOpen(true);
+                                            } else {
+                                                setProModalOpen(true);
+                                            }
+                                        }}
+                                    />
+                                </div>
                             </div>
                         </div>
-                    ) : filteredAndSorted.length === 0 ? (
-                        <div className="rounded-lg border border-dashed border-border py-10 text-center text-sm text-muted-foreground">
-                            No invoices match your current filter or search.
+                    </div>
+
+                    {/* Interactive KPI Summary Cards */}
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+                        {/* Outstanding */}
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setFilter((prev) =>
+                                    prev === "unpaid" ? "all" : "unpaid"
+                                )
+                            }
+                            style={{ animationDelay: "100ms" }}
+                            className={cn(
+                                "tracker-enter tracker-press group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-card/90 p-5 text-left shadow-card",
+                                "hover:-translate-y-0.5 hover:border-amber-500/40 hover:shadow-card-hover",
+                                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
+                                filter === "unpaid"
+                                    ? "border-amber-500/60 ring-1 ring-amber-500/30"
+                                    : "border-border/80"
+                            )}
+                        >
+                            <div className="flex items-start justify-between gap-2">
+                                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    Outstanding
+                                </span>
+                                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/12 text-amber-600 transition-transform duration-200 group-hover:scale-105 dark:bg-amber-500/15 dark:text-amber-400">
+                                    <Clock className="h-4 w-4" />
+                                </span>
+                            </div>
+                            <div className="mt-3">
+                                <p className="text-2xl font-bold tracking-tight text-foreground">
+                                    <AnimatedMoney
+                                        value={activeTotals.totalOutstanding}
+                                        currency={activeCurrency}
+                                    />
+                                </p>
+                                <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                                    <span>
+                                        {summary.unpaidCount +
+                                            summary.partialCount +
+                                            summary.overdueCount}{" "}
+                                        awaiting payment
+                                        {extraOutstanding
+                                            ? ` · ${extraOutstanding}`
+                                            : ""}
+                                    </span>
+                                    <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-70" />
+                                </div>
+                            </div>
+                            <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-muted/70">
+                                <div
+                                    className="h-full rounded-full bg-amber-500 transition-all duration-500 ease-out"
+                                    style={{ width: `${outstandingPct}%` }}
+                                />
+                            </div>
+                        </button>
+
+                        {/* Overdue */}
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setFilter((prev) =>
+                                    prev === "overdue" ? "all" : "overdue"
+                                )
+                            }
+                            style={{ animationDelay: "150ms" }}
+                            className={cn(
+                                "tracker-enter tracker-press group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-card/90 p-5 text-left shadow-card",
+                                "hover:-translate-y-0.5 hover:border-rose-500/45 hover:shadow-card-hover",
+                                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500",
+                                filter === "overdue"
+                                    ? "border-rose-500/60 ring-1 ring-rose-500/30"
+                                    : summary.overdueCount > 0
+                                      ? "border-rose-500/35"
+                                      : "border-border/80"
+                            )}
+                        >
+                            <div className="flex items-start justify-between gap-2">
+                                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    Overdue
+                                    {summary.overdueCount > 0 && (
+                                        <span className="tracker-live-dot h-1.5 w-1.5 rounded-full bg-rose-500" />
+                                    )}
+                                </span>
+                                <span
+                                    className={cn(
+                                        "flex h-8 w-8 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105",
+                                        summary.overdueCount > 0
+                                            ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                                            : "bg-muted/70 text-muted-foreground"
+                                    )}
+                                >
+                                    <AlertTriangle className="h-4 w-4" />
+                                </span>
+                            </div>
+                            <div className="mt-3">
+                                <p
+                                    className={cn(
+                                        "text-2xl font-bold tracking-tight",
+                                        summary.overdueCount > 0
+                                            ? "text-rose-600 dark:text-rose-400"
+                                            : "text-foreground"
+                                    )}
+                                >
+                                    <AnimatedMoney
+                                        value={activeTotals.totalOverdue}
+                                        currency={activeCurrency}
+                                    />
+                                </p>
+                                <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                                    <span>
+                                        {summary.overdueCount}{" "}
+                                        {summary.overdueCount === 1
+                                            ? "invoice"
+                                            : "invoices"}{" "}
+                                        past due
+                                        {extraOverdue
+                                            ? ` · ${extraOverdue}`
+                                            : ""}
+                                    </span>
+                                    <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-70" />
+                                </div>
+                            </div>
+                            <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-muted/70">
+                                <div
+                                    className="h-full rounded-full bg-rose-500 transition-all duration-500 ease-out"
+                                    style={{ width: `${overduePct}%` }}
+                                />
+                            </div>
+                        </button>
+
+                        {/* Collected */}
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setFilter((prev) =>
+                                    prev === "paid" ? "all" : "paid"
+                                )
+                            }
+                            style={{ animationDelay: "200ms" }}
+                            className={cn(
+                                "tracker-enter tracker-press group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-card/90 p-5 text-left shadow-card",
+                                "hover:-translate-y-0.5 hover:border-emerald-500/45 hover:shadow-card-hover",
+                                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
+                                filter === "paid"
+                                    ? "border-emerald-500/60 ring-1 ring-emerald-500/30"
+                                    : "border-border/80"
+                            )}
+                        >
+                            <div className="flex items-start justify-between gap-2">
+                                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    Collected
+                                </span>
+                                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 transition-transform duration-200 group-hover:scale-105 dark:bg-emerald-500/15 dark:text-emerald-400">
+                                    <CheckCircle2 className="h-4 w-4" />
+                                </span>
+                            </div>
+                            <div className="mt-3">
+                                <div className="flex items-baseline gap-2">
+                                    <p className="text-2xl font-bold tracking-tight text-emerald-700 dark:text-emerald-400">
+                                        <AnimatedMoney
+                                            value={activeTotals.totalCollected}
+                                            currency={activeCurrency}
+                                        />
+                                    </p>
+                                    {summary.totalCount > 0 && (
+                                        <span className="rounded-md bg-emerald-500/12 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                                            {collectedPct}%
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                                    <span>
+                                        {summary.paidCount} paid ·{" "}
+                                        {summary.partialCount} partial
+                                        {extraCollected
+                                            ? ` · ${extraCollected}`
+                                            : ""}
+                                    </span>
+                                    <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-70" />
+                                </div>
+                            </div>
+                            <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-muted/70">
+                                <div
+                                    className="h-full rounded-full bg-emerald-500 transition-all duration-500 ease-out"
+                                    style={{ width: `${collectedPct}%` }}
+                                />
+                            </div>
+                        </button>
+
+                        {/* Total Billed */}
+                        <button
+                            type="button"
+                            onClick={() => setFilter("all")}
+                            style={{ animationDelay: "250ms" }}
+                            className={cn(
+                                "tracker-enter tracker-press group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-card/90 p-5 text-left shadow-card",
+                                "hover:-translate-y-0.5 hover:border-slate-400/50 hover:shadow-card-hover dark:hover:border-slate-600/80",
+                                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                filter === "all" && hasActiveFilter
+                                    ? "border-border/80"
+                                    : "border-border/80"
+                            )}
+                        >
+                            <div className="flex items-start justify-between gap-2">
+                                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    Total Billed
+                                </span>
+                                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-muted/80 text-foreground/80 transition-transform duration-200 group-hover:scale-105">
+                                    <IndianRupee className="h-4 w-4" />
+                                </span>
+                            </div>
+                            <div className="mt-3">
+                                <p className="text-2xl font-bold tracking-tight text-foreground">
+                                    <AnimatedMoney
+                                        value={activeTotals.totalBilled}
+                                        currency={activeCurrency}
+                                    />
+                                </p>
+                                <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                                    <span>
+                                        {summary.totalCount} saved{" "}
+                                        {summary.totalCount === 1
+                                            ? "invoice"
+                                            : "invoices"}
+                                        {extraBilled ? ` · ${extraBilled}` : ""}
+                                    </span>
+                                    <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-70" />
+                                </div>
+                            </div>
+                            {/* Multi-segment breakdown bar */}
+                            <div className="mt-4 flex h-1.5 w-full overflow-hidden rounded-full bg-muted/70">
+                                <div
+                                    className="h-full bg-emerald-500 transition-all duration-500 ease-out"
+                                    style={{ width: `${collectedPct}%` }}
+                                />
+                                <div
+                                    className="h-full bg-amber-500 transition-all duration-500 ease-out"
+                                    style={{
+                                        width: `${pendingNotOverduePct}%`,
+                                    }}
+                                />
+                                <div
+                                    className="h-full bg-rose-500 transition-all duration-500 ease-out"
+                                    style={{ width: `${overduePct}%` }}
+                                />
+                            </div>
+                        </button>
+                    </div>
+
+                    {/* Ledger Container */}
+                    <div
+                        className="tracker-enter overflow-hidden rounded-2xl border border-border/80 bg-card/90 shadow-card backdrop-blur-sm"
+                        style={{ animationDelay: "300ms" }}
+                    >
+                        {/* Toolbar */}
+                        <div className="flex flex-col gap-3 border-b border-border/70 p-4 md:flex-row md:items-center md:justify-between">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                {filterTabs.map((tab) => {
+                                    const active = filter === tab.id;
+                                    return (
+                                        <button
+                                            key={tab.id}
+                                            type="button"
+                                            onClick={() => setFilter(tab.id)}
+                                            className={cn(
+                                                "tracker-press inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium",
+                                                active
+                                                    ? "border-emerald-600 bg-emerald-600 text-white shadow-sm shadow-emerald-600/25"
+                                                    : "border-border/80 bg-background/60 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground"
+                                            )}
+                                        >
+                                            {!active && tab.dot && (
+                                                <span
+                                                    aria-hidden="true"
+                                                    className={cn(
+                                                        "h-1.5 w-1.5 rounded-full",
+                                                        tab.dot
+                                                    )}
+                                                />
+                                            )}
+                                            <span>{tab.label}</span>
+                                            <span
+                                                className={cn(
+                                                    "rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums",
+                                                    active
+                                                        ? "bg-white/20 text-white"
+                                                        : "bg-muted text-foreground/85"
+                                                )}
+                                            >
+                                                {tab.count}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                                <div className="relative w-full sm:w-64">
+                                    <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                                    <Input
+                                        value={search}
+                                        onChange={(e) =>
+                                            setSearch(e.target.value)
+                                        }
+                                        placeholder="Search #invoice, client, GSTIN…"
+                                        className="h-9 rounded-lg border-border/80 bg-background/70 pl-8 pr-8 text-sm transition-colors focus-visible:border-emerald-500/60"
+                                    />
+                                    {search && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setSearch("")}
+                                            aria-label="Clear search"
+                                            className="absolute right-2 top-2 rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                        >
+                                            <X className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+
+                                <Select
+                                    value={sortBy}
+                                    onValueChange={(v) =>
+                                        setSortBy(v as SortOption)
+                                    }
+                                >
+                                    <SelectTrigger className="h-9 w-full rounded-lg border-border/80 bg-background/70 sm:w-44">
+                                        <SelectValue placeholder="Sort by" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="overdue_first">
+                                            Overdue First
+                                        </SelectItem>
+                                        <SelectItem value="due_soon">
+                                            Due Date (Soonest)
+                                        </SelectItem>
+                                        <SelectItem value="amount_desc">
+                                            Amount (High → Low)
+                                        </SelectItem>
+                                        <SelectItem value="updated">
+                                            Recently Saved
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
                         </div>
-                    ) : (
-                        <>
-                            {/* Desktop Table */}
-                            <div className="hidden overflow-x-auto md:block">
-                                <table className="w-full text-left text-sm">
-                                    <thead>
-                                        <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
-                                            <th className="py-2.5 pr-4 font-medium">
-                                                Invoice
-                                            </th>
-                                            <th className="py-2.5 pr-4 font-medium">
-                                                Client
-                                            </th>
-                                            <th className="py-2.5 pr-4 font-medium">
-                                                Due Date
-                                            </th>
-                                            <th className="py-2.5 pr-4 font-medium">
-                                                Amount
-                                            </th>
-                                            <th className="py-2.5 pr-4 font-medium">
-                                                Status
-                                            </th>
-                                            <th className="py-2.5 text-right font-medium">
-                                                Actions
-                                            </th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-border">
-                                        {filteredAndSorted.map(
-                                            ({
+
+                        {/* Active filter status bar */}
+                        {hasActiveFilter && savedInvoicesLoaded && savedInvoices.length > 0 && (
+                            <div className="flex items-center justify-between border-b border-border/60 bg-muted/20 px-4 py-2 text-xs text-muted-foreground">
+                                <span>
+                                    Showing{" "}
+                                    <strong className="font-semibold text-foreground tabular-nums">
+                                        {filteredAndSorted.length}
+                                    </strong>{" "}
+                                    of{" "}
+                                    <span className="tabular-nums">
+                                        {savedInvoices.length}
+                                    </span>{" "}
+                                    {savedInvoices.length === 1
+                                        ? "invoice"
+                                        : "invoices"}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setFilter("all");
+                                        setSearch("");
+                                    }}
+                                    className="font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+                                >
+                                    Reset filters
+                                </button>
+                            </div>
+                        )}
+
+                        {/* Loading / Empty State */}
+                        {!savedInvoicesLoaded ? (
+                            <div
+                                className="space-y-2.5 p-4"
+                                aria-busy="true"
+                            >
+                                <Skeleton className="h-14 w-full rounded-xl" />
+                                <Skeleton className="h-14 w-full rounded-xl" />
+                                <Skeleton className="h-14 w-full rounded-xl" />
+                            </div>
+                        ) : savedInvoices.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
+                                <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                                    <FileText className="h-7 w-7" />
+                                </div>
+                                <h2 className="mt-4 text-base font-semibold text-foreground">
+                                    No saved invoices yet
+                                </h2>
+                                <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
+                                    Save your active invoice from the builder or
+                                    click &ldquo;Save Current Draft&rdquo; above
+                                    to track Paid, Unpaid, and Overdue balances.
+                                </p>
+                                <div className="mt-5 flex flex-wrap justify-center gap-2">
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="tracker-press"
+                                        onClick={() =>
+                                            void handleSaveActiveForm()
+                                        }
+                                    >
+                                        <BookmarkPlus className="mr-1.5 h-4 w-4" />
+                                        Save Current Draft
+                                    </Button>
+                                    <Button
+                                        asChild
+                                        variant="brand"
+                                        size="sm"
+                                        className="tracker-press tracker-cta-shimmer"
+                                    >
+                                        <Link href="/">
+                                            Go to Invoice Builder
+                                        </Link>
+                                    </Button>
+                                </div>
+                            </div>
+                        ) : filteredAndSorted.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
+                                <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-border/80 bg-muted/60 text-muted-foreground">
+                                    <Search className="h-5 w-5" />
+                                </div>
+                                <p className="mt-3 text-sm font-medium text-foreground">
+                                    No matching invoices found
+                                </p>
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    Try clearing your search or switching status
+                                    tabs.
+                                </p>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="tracker-press mt-4 h-8 text-xs"
+                                    onClick={() => {
+                                        setFilter("all");
+                                        setSearch("");
+                                    }}
+                                >
+                                    Clear filters
+                                </Button>
+                            </div>
+                        ) : (
+                            <>
+                                {/* Desktop Table */}
+                                <div className="hidden overflow-x-auto md:block">
+                                    <table className="w-full text-left text-sm">
+                                        <thead>
+                                            <tr className="border-b border-border/70 bg-muted/30 text-[11px] uppercase tracking-wider text-muted-foreground">
+                                                <th className="py-3 pl-5 pr-4 font-semibold">
+                                                    Invoice
+                                                </th>
+                                                <th className="py-3 pr-4 font-semibold">
+                                                    Client
+                                                </th>
+                                                <th className="py-3 pr-4 font-semibold">
+                                                    Due Date
+                                                </th>
+                                                <th className="py-3 pr-4 text-right font-semibold">
+                                                    Amount
+                                                </th>
+                                                <th className="py-3 pl-4 pr-4 font-semibold">
+                                                    Status
+                                                </th>
+                                                <th className="py-3 pl-2 pr-5 text-right font-semibold">
+                                                    Actions
+                                                </th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-border/60">
+                                            {filteredAndSorted.map(
+                                                (
+                                                    {
+                                                        invoice,
+                                                        index,
+                                                        effective,
+                                                        overdueDays,
+                                                        total,
+                                                        paid,
+                                                        outstanding,
+                                                    },
+                                                    rowIdx
+                                                ) => {
+                                                    const paidPct =
+                                                        total > 0
+                                                            ? Math.min(
+                                                                  100,
+                                                                  Math.round(
+                                                                      (paid /
+                                                                          total) *
+                                                                          100
+                                                                  )
+                                                              )
+                                                            : 0;
+                                                    return (
+                                                        <tr
+                                                            key={`${invoice.details.invoiceNumber}-${index}`}
+                                                            style={{
+                                                                animationDelay: `${Math.min(rowIdx * 35, 280)}ms`,
+                                                            }}
+                                                            className={cn(
+                                                                "tracker-row-enter group border-l-2 transition-colors duration-150 hover:bg-muted/35",
+                                                                ROW_ACCENT[
+                                                                    effective
+                                                                ]
+                                                            )}
+                                                        >
+                                                            <td className="py-3.5 pl-4 pr-4 align-middle">
+                                                                <p className="font-mono text-[13px] font-semibold text-foreground">
+                                                                    #
+                                                                    {
+                                                                        invoice
+                                                                            .details
+                                                                            .invoiceNumber
+                                                                    }
+                                                                </p>
+                                                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                                                    {invoice
+                                                                        .details
+                                                                        .documentType ===
+                                                                    "bill_of_supply"
+                                                                        ? "Bill of Supply"
+                                                                        : "Tax Invoice"}{" "}
+                                                                    ·{" "}
+                                                                    {formatDate(
+                                                                        invoice
+                                                                            .details
+                                                                            .invoiceDate,
+                                                                        "en-IN"
+                                                                    )}
+                                                                </p>
+                                                            </td>
+
+                                                            <td className="py-3.5 pr-4 align-middle">
+                                                                <div className="flex items-center gap-2.5">
+                                                                    <ClientAvatar
+                                                                        name={
+                                                                            invoice
+                                                                                .receiver
+                                                                                .name
+                                                                        }
+                                                                    />
+                                                                    <div className="min-w-0">
+                                                                        <p className="truncate font-medium text-foreground">
+                                                                            {invoice
+                                                                                .receiver
+                                                                                .name ||
+                                                                                "Unnamed Client"}
+                                                                        </p>
+                                                                        {invoice
+                                                                            .receiver
+                                                                            .gstin && (
+                                                                            <p className="font-mono text-[11px] text-muted-foreground">
+                                                                                {
+                                                                                    invoice
+                                                                                        .receiver
+                                                                                        .gstin
+                                                                                }
+                                                                            </p>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                            </td>
+
+                                                            <td className="py-3.5 pr-4 align-middle">
+                                                                <p className="text-[13px] text-foreground">
+                                                                    {formatDate(
+                                                                        invoice
+                                                                            .details
+                                                                            .dueDate,
+                                                                        "en-IN"
+                                                                    )}
+                                                                </p>
+                                                                <DueHint
+                                                                    invoice={
+                                                                        invoice
+                                                                    }
+                                                                />
+                                                            </td>
+
+                                                            <td className="py-3.5 pr-4 text-right align-middle tabular-nums">
+                                                                <p className="font-semibold text-foreground">
+                                                                    {formatMoney(
+                                                                        total,
+                                                                        invoice
+                                                                            .details
+                                                                            .currency
+                                                                    )}
+                                                                </p>
+                                                                {effective ===
+                                                                    "partial" && (
+                                                                    <div className="ml-auto mt-1 w-28 space-y-1">
+                                                                        <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
+                                                                            <div
+                                                                                className="h-full rounded-full bg-sky-500 transition-all duration-300"
+                                                                                style={{
+                                                                                    width: `${paidPct}%`,
+                                                                                }}
+                                                                            />
+                                                                        </div>
+                                                                        <p className="text-[11px] text-muted-foreground">
+                                                                            Bal{" "}
+                                                                            {formatMoney(
+                                                                                outstanding,
+                                                                                invoice
+                                                                                    .details
+                                                                                    .currency
+                                                                            )}
+                                                                        </p>
+                                                                    </div>
+                                                                )}
+                                                            </td>
+
+                                                            <td className="py-3.5 pl-4 pr-4 align-middle">
+                                                                <InvoiceStatusBadge
+                                                                    status={
+                                                                        effective
+                                                                    }
+                                                                    daysOverdue={
+                                                                        overdueDays
+                                                                    }
+                                                                />
+                                                            </td>
+
+                                                            <td className="py-3.5 pl-2 pr-5 text-right align-middle">
+                                                                <div className="flex flex-nowrap items-center justify-end gap-1.5">
+                                                                    {effective ===
+                                                                    "paid" ? (
+                                                                        <Button
+                                                                            type="button"
+                                                                            variant="outline"
+                                                                            size="sm"
+                                                                            className="tracker-press h-8 border-border/80 bg-background/60 px-2.5 text-xs"
+                                                                            onClick={() =>
+                                                                                void handleStatusChange(
+                                                                                    invoice
+                                                                                        .details
+                                                                                        .invoiceNumber,
+                                                                                    "unpaid"
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            <RotateCcw className="mr-1 h-3.5 w-3.5" />
+                                                                            Unpaid
+                                                                        </Button>
+                                                                    ) : (
+                                                                        <Button
+                                                                            type="button"
+                                                                            variant="outline"
+                                                                            size="sm"
+                                                                            className="tracker-press h-8 border-emerald-600/35 bg-emerald-500/[0.06] px-2.5 text-xs text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
+                                                                            onClick={() =>
+                                                                                void handleStatusChange(
+                                                                                    invoice
+                                                                                        .details
+                                                                                        .invoiceNumber,
+                                                                                    "paid"
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
+                                                                            Mark Paid
+                                                                        </Button>
+                                                                    )}
+
+                                                                    <PartialPaymentPopover
+                                                                        invoice={
+                                                                            invoice
+                                                                        }
+                                                                        onSave={(
+                                                                            amount
+                                                                        ) =>
+                                                                            handleStatusChange(
+                                                                                invoice
+                                                                                    .details
+                                                                                    .invoiceNumber,
+                                                                                amount >=
+                                                                                    total
+                                                                                    ? "paid"
+                                                                                    : amount <=
+                                                                                        0
+                                                                                      ? "unpaid"
+                                                                                      : "partial",
+                                                                                amount
+                                                                            )
+                                                                        }
+                                                                    />
+
+                                                                    {effective !==
+                                                                        "paid" &&
+                                                                        effective !==
+                                                                            "draft" && (
+                                                                            <Tooltip>
+                                                                                <TooltipTrigger
+                                                                                    asChild
+                                                                                >
+                                                                                    <Button
+                                                                                        type="button"
+                                                                                        variant="ghost"
+                                                                                        size="icon"
+                                                                                        className="tracker-press h-8 w-8 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400"
+                                                                                        aria-label={`Send WhatsApp reminder for ${invoice.details.invoiceNumber}`}
+                                                                                        onClick={() =>
+                                                                                            handleWhatsAppReminder(
+                                                                                                invoice
+                                                                                            )
+                                                                                        }
+                                                                                    >
+                                                                                        <MessageCircle className="h-4 w-4" />
+                                                                                    </Button>
+                                                                                </TooltipTrigger>
+                                                                                <TooltipContent>
+                                                                                    Send WhatsApp Reminder
+                                                                                </TooltipContent>
+                                                                            </Tooltip>
+                                                                        )}
+
+                                                                    <Tooltip>
+                                                                        <TooltipTrigger
+                                                                            asChild
+                                                                        >
+                                                                            <Button
+                                                                                type="button"
+                                                                                variant="ghost"
+                                                                                size="icon"
+                                                                                className="tracker-press h-8 w-8 text-muted-foreground hover:bg-accent hover:text-foreground"
+                                                                                aria-label={`Open invoice ${invoice.details.invoiceNumber} in builder`}
+                                                                                onClick={() =>
+                                                                                    handleEditInBuilder(
+                                                                                        invoice
+                                                                                    )
+                                                                                }
+                                                                            >
+                                                                                <ExternalLink className="h-4 w-4" />
+                                                                            </Button>
+                                                                        </TooltipTrigger>
+                                                                        <TooltipContent>
+                                                                            Open in Builder
+                                                                        </TooltipContent>
+                                                                    </Tooltip>
+
+                                                                    <Tooltip>
+                                                                        <TooltipTrigger
+                                                                            asChild
+                                                                        >
+                                                                            <Button
+                                                                                type="button"
+                                                                                variant="ghost"
+                                                                                size="icon"
+                                                                                className="tracker-press h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                                                                aria-label={`Delete invoice ${invoice.details.invoiceNumber}`}
+                                                                                onClick={() =>
+                                                                                    setPendingDeleteInvoice(
+                                                                                        invoice
+                                                                                            .details
+                                                                                            .invoiceNumber
+                                                                                    )
+                                                                                }
+                                                                            >
+                                                                                <Trash2 className="h-4 w-4" />
+                                                                            </Button>
+                                                                        </TooltipTrigger>
+                                                                        <TooltipContent>
+                                                                            Delete Invoice
+                                                                        </TooltipContent>
+                                                                    </Tooltip>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                }
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                {/* Mobile Cards */}
+                                <div className="space-y-3 p-3.5 md:hidden">
+                                    {filteredAndSorted.map(
+                                        (
+                                            {
                                                 invoice,
                                                 index,
                                                 effective,
@@ -1063,483 +1916,363 @@ export default function InvoicesTrackerClient() {
                                                 total,
                                                 paid,
                                                 outstanding,
-                                            }) => (
-                                                <tr
+                                            },
+                                            rowIdx
+                                        ) => {
+                                            const paidPct =
+                                                total > 0
+                                                    ? Math.min(
+                                                          100,
+                                                          Math.round(
+                                                              (paid / total) *
+                                                                  100
+                                                          )
+                                                      )
+                                                    : 0;
+                                            return (
+                                                <div
                                                     key={`${invoice.details.invoiceNumber}-${index}`}
-                                                    className="group hover:bg-muted/40"
+                                                    style={{
+                                                        animationDelay: `${Math.min(rowIdx * 40, 240)}ms`,
+                                                    }}
+                                                    className={cn(
+                                                        "tracker-row-enter space-y-3 rounded-xl border border-border/80 border-l-2 bg-background/70 p-3.5 shadow-sm",
+                                                        ROW_ACCENT[effective]
+                                                    )}
                                                 >
-                                                    <td className="py-3 pr-4 align-top">
-                                                        <p className="font-semibold text-foreground">
-                                                            #{invoice.details.invoiceNumber}
-                                                        </p>
-                                                        <p className="text-xs text-muted-foreground">
-                                                            {invoice.details.documentType ===
-                                                            "bill_of_supply"
-                                                                ? "Bill of Supply"
-                                                                : "Tax Invoice"}{" "}
-                                                            ·{" "}
-                                                            {formatDate(
-                                                                invoice.details.invoiceDate,
-                                                                "en-IN"
-                                                            )}
-                                                        </p>
-                                                    </td>
-
-                                                    <td className="py-3 pr-4 align-top">
-                                                        <p className="font-medium text-foreground">
-                                                            {invoice.receiver.name ||
-                                                                "Unnamed Client"}
-                                                        </p>
-                                                        {invoice.receiver.gstin && (
-                                                            <p className="font-mono text-xs text-muted-foreground">
-                                                                {invoice.receiver.gstin}
-                                                            </p>
-                                                        )}
-                                                    </td>
-
-                                                    <td className="py-3 pr-4 align-top">
-                                                        <p className="text-foreground">
-                                                            {formatDate(
-                                                                invoice.details.dueDate,
-                                                                "en-IN"
-                                                            )}
-                                                        </p>
-                                                        <DueHint invoice={invoice} />
-                                                    </td>
-
-                                                    <td className="py-3 pr-4 align-top tabular-nums">
-                                                        <p className="font-semibold text-foreground">
-                                                            {formatMoney(
-                                                                total,
-                                                                invoice.details.currency
-                                                            )}
-                                                        </p>
-                                                        {effective === "partial" && (
-                                                            <p className="text-xs text-muted-foreground">
-                                                                Paid{" "}
-                                                                {formatMoney(
-                                                                    paid,
-                                                                    invoice.details.currency
-                                                                )}{" "}
-                                                                · Bal{" "}
-                                                                {formatMoney(
-                                                                    outstanding,
-                                                                    invoice.details.currency
-                                                                )}
-                                                            </p>
-                                                        )}
-                                                    </td>
-
-                                                    <td className="py-3 pr-4 align-top">
-                                                        <InvoiceStatusBadge
-                                                            status={effective}
-                                                            daysOverdue={overdueDays}
-                                                        />
-                                                    </td>
-
-                                                    <td className="py-3 text-right align-top">
-                                                        <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                                            {effective === "paid" ? (
-                                                                <Button
-                                                                    type="button"
-                                                                    variant="outline"
-                                                                    size="sm"
-                                                                    className="h-8 px-2.5 text-xs"
-                                                                    onClick={() =>
-                                                                        void handleStatusChange(
-                                                                            invoice.details
-                                                                                .invoiceNumber,
-                                                                            "unpaid"
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    <RotateCcw className="mr-1 h-3.5 w-3.5" />
-                                                                    Unpaid
-                                                                </Button>
-                                                            ) : (
-                                                                <Button
-                                                                    type="button"
-                                                                    variant="outline"
-                                                                    size="sm"
-                                                                    className="h-8 border-emerald-600/30 px-2.5 text-xs text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
-                                                                    onClick={() =>
-                                                                        void handleStatusChange(
-                                                                            invoice.details
-                                                                                .invoiceNumber,
-                                                                            "paid"
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
-                                                                    Mark Paid
-                                                                </Button>
-                                                            )}
-
-                                                            <PartialPaymentPopover
-                                                                invoice={invoice}
-                                                                onSave={(amount) =>
-                                                                    handleStatusChange(
-                                                                        invoice.details
-                                                                            .invoiceNumber,
-                                                                        amount >= total
-                                                                            ? "paid"
-                                                                            : amount <= 0
-                                                                              ? "unpaid"
-                                                                              : "partial",
-                                                                        amount
-                                                                    )
+                                                    <div className="flex items-start justify-between gap-2">
+                                                        <div className="flex min-w-0 items-center gap-2.5">
+                                                            <ClientAvatar
+                                                                name={
+                                                                    invoice
+                                                                        .receiver
+                                                                        .name
                                                                 }
                                                             />
-
-                                                            {effective !== "paid" &&
-                                                                effective !== "draft" && (
-                                                                    <Button
-                                                                        type="button"
-                                                                        variant="ghost"
-                                                                        size="icon"
-                                                                        className="h-8 w-8 text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
-                                                                        title="Send WhatsApp Reminder"
-                                                                        onClick={() =>
-                                                                            handleWhatsAppReminder(
-                                                                                invoice
-                                                                            )
-                                                                        }
-                                                                    >
-                                                                        <MessageCircle className="h-4 w-4" />
-                                                                    </Button>
-                                                                )}
-
-                                                            <Button
-                                                                type="button"
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                className="h-8 w-8"
-                                                                title="Open in Builder"
-                                                                onClick={() =>
-                                                                    handleEditInBuilder(
+                                                            <div className="min-w-0">
+                                                                <p className="font-mono text-xs font-semibold text-foreground">
+                                                                    #
+                                                                    {
                                                                         invoice
-                                                                    )
-                                                                }
-                                                            >
-                                                                <ExternalLink className="h-4 w-4" />
-                                                            </Button>
+                                                                            .details
+                                                                            .invoiceNumber
+                                                                    }
+                                                                </p>
+                                                                <p className="truncate text-sm font-medium text-foreground">
+                                                                    {invoice
+                                                                        .receiver
+                                                                        .name ||
+                                                                        "Unnamed Client"}
+                                                                </p>
+                                                            </div>
+                                                        </div>
+                                                        <InvoiceStatusBadge
+                                                            status={effective}
+                                                            daysOverdue={
+                                                                overdueDays
+                                                            }
+                                                        />
+                                                    </div>
 
+                                                    <div className="flex items-center justify-between text-sm">
+                                                        <div>
+                                                            <p className="text-xs text-muted-foreground">
+                                                                Due{" "}
+                                                                {formatDate(
+                                                                    invoice
+                                                                        .details
+                                                                        .dueDate,
+                                                                    "en-IN"
+                                                                )}
+                                                            </p>
+                                                            <DueHint
+                                                                invoice={
+                                                                    invoice
+                                                                }
+                                                            />
+                                                        </div>
+                                                        <div className="text-right tabular-nums">
+                                                            <p className="font-semibold text-foreground">
+                                                                {formatMoney(
+                                                                    total,
+                                                                    invoice
+                                                                        .details
+                                                                        .currency
+                                                                )}
+                                                            </p>
+                                                            {effective ===
+                                                                "partial" && (
+                                                                <p className="text-xs text-muted-foreground">
+                                                                    Paid{" "}
+                                                                    {formatMoney(
+                                                                        paid,
+                                                                        invoice
+                                                                            .details
+                                                                            .currency
+                                                                    )}{" "}
+                                                                    · Bal{" "}
+                                                                    {formatMoney(
+                                                                        outstanding,
+                                                                        invoice
+                                                                            .details
+                                                                            .currency
+                                                                    )}
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    {effective === "partial" && (
+                                                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                                                            <div
+                                                                className="h-full rounded-full bg-sky-500 transition-all duration-300"
+                                                                style={{
+                                                                    width: `${paidPct}%`,
+                                                                }}
+                                                            />
+                                                        </div>
+                                                    )}
+
+                                                    <div className="flex flex-wrap gap-1.5 border-t border-border/70 pt-2.5">
+                                                        {effective ===
+                                                        "paid" ? (
                                                             <Button
                                                                 type="button"
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                                                title="Delete Invoice"
-                                                                aria-label={`Delete invoice ${invoice.details.invoiceNumber}`}
+                                                                variant="outline"
+                                                                size="sm"
+                                                                className="tracker-press h-8 px-2.5 text-xs"
                                                                 onClick={() =>
-                                                                    setPendingDeleteInvoice(
-                                                                        invoice.details
-                                                                            .invoiceNumber
+                                                                    void handleStatusChange(
+                                                                        invoice
+                                                                            .details
+                                                                            .invoiceNumber,
+                                                                        "unpaid"
                                                                     )
                                                                 }
                                                             >
-                                                                <Trash2 className="h-4 w-4" />
+                                                                Mark Unpaid
                                                             </Button>
-                                                        </div>
-                                                    </td>
-                                                </tr>
-                                            )
-                                        )}
-                                    </tbody>
-                                </table>
-                            </div>
-
-                            {/* Mobile Cards */}
-                            <div className="space-y-3 md:hidden">
-                                {filteredAndSorted.map(
-                                    ({
-                                        invoice,
-                                        index,
-                                        effective,
-                                        overdueDays,
-                                        total,
-                                        paid,
-                                        outstanding,
-                                    }) => (
-                                        <div
-                                            key={`${invoice.details.invoiceNumber}-${index}`}
-                                            className="space-y-3 rounded-lg border border-border p-3.5"
-                                        >
-                                            <div className="flex items-start justify-between gap-2">
-                                                <div>
-                                                    <p className="font-semibold text-foreground">
-                                                        #{invoice.details.invoiceNumber}
-                                                    </p>
-                                                    <p className="text-sm text-muted-foreground">
-                                                        {invoice.receiver.name ||
-                                                            "Unnamed Client"}
-                                                    </p>
-                                                </div>
-                                                <InvoiceStatusBadge
-                                                    status={effective}
-                                                    daysOverdue={overdueDays}
-                                                />
-                                            </div>
-
-                                            <div className="flex items-center justify-between text-sm">
-                                                <div>
-                                                    <p className="text-xs text-muted-foreground">
-                                                        Due{" "}
-                                                        {formatDate(
-                                                            invoice.details.dueDate,
-                                                            "en-IN"
+                                                        ) : (
+                                                            <Button
+                                                                type="button"
+                                                                variant="outline"
+                                                                size="sm"
+                                                                className="tracker-press h-8 border-emerald-600/35 bg-emerald-500/[0.06] px-2.5 text-xs text-emerald-700 dark:text-emerald-300"
+                                                                onClick={() =>
+                                                                    void handleStatusChange(
+                                                                        invoice
+                                                                            .details
+                                                                            .invoiceNumber,
+                                                                        "paid"
+                                                                    )
+                                                                }
+                                                            >
+                                                                Mark Paid
+                                                            </Button>
                                                         )}
-                                                    </p>
-                                                    <DueHint invoice={invoice} />
-                                                </div>
-                                                <div className="text-right tabular-nums">
-                                                    <p className="font-semibold text-foreground">
-                                                        {formatMoney(
-                                                            total,
-                                                            invoice.details.currency
-                                                        )}
-                                                    </p>
-                                                    {effective === "partial" && (
-                                                        <p className="text-xs text-muted-foreground">
-                                                            Paid{" "}
-                                                            {formatMoney(
-                                                                paid,
-                                                                invoice.details.currency
-                                                            )}{" "}
-                                                            · Bal{" "}
-                                                            {formatMoney(
-                                                                outstanding,
-                                                                invoice.details.currency
+
+                                                        <PartialPaymentPopover
+                                                            invoice={invoice}
+                                                            onSave={(amount) =>
+                                                                handleStatusChange(
+                                                                    invoice
+                                                                        .details
+                                                                        .invoiceNumber,
+                                                                    amount >=
+                                                                        total
+                                                                        ? "paid"
+                                                                        : amount <=
+                                                                            0
+                                                                          ? "unpaid"
+                                                                          : "partial",
+                                                                    amount
+                                                                )
+                                                            }
+                                                        />
+
+                                                        {effective !== "paid" &&
+                                                            effective !==
+                                                                "draft" && (
+                                                                <Button
+                                                                    type="button"
+                                                                    variant="outline"
+                                                                    size="sm"
+                                                                    className="tracker-press h-8 px-2.5 text-xs"
+                                                                    onClick={() =>
+                                                                        handleWhatsAppReminder(
+                                                                            invoice
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <MessageCircle className="mr-1 h-3.5 w-3.5" />
+                                                                    Remind
+                                                                </Button>
                                                             )}
-                                                        </p>
-                                                    )}
-                                                </div>
-                                            </div>
 
-                                            <div className="flex flex-wrap gap-1.5 border-t border-border pt-2.5">
-                                                {effective === "paid" ? (
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        size="sm"
-                                                        className="h-8 px-2.5 text-xs"
-                                                        onClick={() =>
-                                                            void handleStatusChange(
-                                                                invoice.details
-                                                                    .invoiceNumber,
-                                                                "unpaid"
-                                                            )
-                                                        }
-                                                    >
-                                                        Mark Unpaid
-                                                    </Button>
-                                                ) : (
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        size="sm"
-                                                        className="h-8 border-emerald-600/30 px-2.5 text-xs text-emerald-700 dark:text-emerald-400"
-                                                        onClick={() =>
-                                                            void handleStatusChange(
-                                                                invoice.details
-                                                                    .invoiceNumber,
-                                                                "paid"
-                                                            )
-                                                        }
-                                                    >
-                                                        Mark Paid
-                                                    </Button>
-                                                )}
-
-                                                <PartialPaymentPopover
-                                                    invoice={invoice}
-                                                    onSave={(amount) =>
-                                                        handleStatusChange(
-                                                            invoice.details
-                                                                .invoiceNumber,
-                                                            amount >= total
-                                                                ? "paid"
-                                                                : amount <= 0
-                                                                  ? "unpaid"
-                                                                  : "partial",
-                                                            amount
-                                                        )
-                                                    }
-                                                />
-
-                                                {effective !== "paid" &&
-                                                    effective !== "draft" && (
                                                         <Button
                                                             type="button"
-                                                            variant="outline"
+                                                            variant="ghost"
                                                             size="sm"
-                                                            className="h-8 px-2.5 text-xs"
+                                                            className="tracker-press h-8 px-2.5 text-xs"
                                                             onClick={() =>
-                                                                handleWhatsAppReminder(
+                                                                handleEditInBuilder(
                                                                     invoice
                                                                 )
                                                             }
                                                         >
-                                                            <MessageCircle className="mr-1 h-3.5 w-3.5" />
-                                                            Remind
+                                                            Edit
                                                         </Button>
-                                                    )}
 
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    className="h-8 px-2.5 text-xs"
-                                                    onClick={() =>
-                                                        handleEditInBuilder(invoice)
-                                                    }
-                                                >
-                                                    Edit
-                                                </Button>
-
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    className="h-8 px-2.5 text-xs text-destructive"
-                                                    aria-label={`Delete invoice ${invoice.details.invoiceNumber}`}
-                                                    onClick={() =>
-                                                        setPendingDeleteInvoice(
-                                                            invoice.details
-                                                                .invoiceNumber
-                                                        )
-                                                    }
-                                                >
-                                                    Delete
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    )
-                                )}
-                            </div>
-                        </>
-                    )}
+                                                        <Button
+                                                            type="button"
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            className="tracker-press h-8 px-2.5 text-xs text-destructive"
+                                                            aria-label={`Delete invoice ${invoice.details.invoiceNumber}`}
+                                                            onClick={() =>
+                                                                setPendingDeleteInvoice(
+                                                                    invoice
+                                                                        .details
+                                                                        .invoiceNumber
+                                                                )
+                                                            }
+                                                        >
+                                                            Delete
+                                                        </Button>
+                                                    </div>
+                                                </div>
+                                            );
+                                        }
+                                    )}
+                                </div>
+                            </>
+                        )}
+                    </div>
                 </div>
-            </div>
 
-            <AlertDialog
-                open={pendingDeleteInvoice !== null}
-                onOpenChange={(open) => {
-                    if (!open) setPendingDeleteInvoice(null);
-                }}
-            >
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>
-                            Delete invoice {pendingDeleteInvoice ? `#${pendingDeleteInvoice}` : ""}?
-                        </AlertDialogTitle>
-                        <AlertDialogDescription>
-                            This permanently removes the saved invoice from encrypted browser
-                            storage and cannot be undone.
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                            onClick={() => {
-                                if (pendingDeleteInvoice) {
-                                    void handleDelete(pendingDeleteInvoice);
-                                    setPendingDeleteInvoice(null);
-                                }
-                            }}
-                        >
-                            Delete
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
+                <AlertDialog
+                    open={pendingDeleteInvoice !== null}
+                    onOpenChange={(open) => {
+                        if (!open) setPendingDeleteInvoice(null);
+                    }}
+                >
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>
+                                Delete invoice{" "}
+                                {pendingDeleteInvoice
+                                    ? `#${pendingDeleteInvoice}`
+                                    : ""}
+                                ?
+                            </AlertDialogTitle>
+                            <AlertDialogDescription>
+                                This permanently removes the saved invoice from
+                                encrypted browser storage and cannot be undone.
+                            </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction
+                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                onClick={() => {
+                                    if (pendingDeleteInvoice) {
+                                        void handleDelete(pendingDeleteInvoice);
+                                        setPendingDeleteInvoice(null);
+                                    }
+                                }}
+                            >
+                                Delete
+                            </AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
 
-            {supportOpen && isAgency && authenticated && boundUserId && (
-                <SupportModal
-                    key={`support-${boundUserId}`}
-                    open={supportOpen}
-                    onOpenChange={setSupportOpen}
-                    expectedUserId={boundUserId}
-                />
-            )}
+                {supportOpen && isAgency && authenticated && boundUserId && (
+                    <SupportModal
+                        key={`support-${boundUserId}`}
+                        open={supportOpen}
+                        onOpenChange={setSupportOpen}
+                        expectedUserId={boundUserId}
+                    />
+                )}
 
-            {bulkCaPackOpen && isAgency && authenticated && boundUserId && (
-                <BulkCaPackModal
-                    key={`bulk-ca-${boundUserId}`}
-                    open={bulkCaPackOpen}
-                    onOpenChange={setBulkCaPackOpen}
-                    invoices={savedInvoices}
-                    expectedUserId={boundUserId}
-                />
-            )}
+                {bulkCaPackOpen && isAgency && authenticated && boundUserId && (
+                    <BulkCaPackModal
+                        key={`bulk-ca-${boundUserId}`}
+                        open={bulkCaPackOpen}
+                        onOpenChange={setBulkCaPackOpen}
+                        invoices={savedInvoices}
+                        expectedUserId={boundUserId}
+                    />
+                )}
 
-            {acceptInviteOpen && authenticated && boundUserId && (
-                <AcceptTeamInviteModal
-                    key={`join-team-${boundUserId}`}
-                    open={acceptInviteOpen}
-                    onOpenChange={setAcceptInviteOpen}
-                    expectedUserId={boundUserId}
-                />
-            )}
+                {acceptInviteOpen && authenticated && boundUserId && (
+                    <AcceptTeamInviteModal
+                        key={`join-team-${boundUserId}`}
+                        open={acceptInviteOpen}
+                        onOpenChange={setAcceptInviteOpen}
+                        expectedUserId={boundUserId}
+                    />
+                )}
 
-            {teamOpen && isAgency && authenticated && boundUserId && (
-                <TeamModal
-                    key={`team-${boundUserId}`}
-                    open={teamOpen}
-                    onOpenChange={setTeamOpen}
-                    expectedUserId={boundUserId}
-                />
-            )}
+                {teamOpen && isAgency && authenticated && boundUserId && (
+                    <TeamModal
+                        key={`team-${boundUserId}`}
+                        open={teamOpen}
+                        onOpenChange={setTeamOpen}
+                        expectedUserId={boundUserId}
+                    />
+                )}
 
-            {brandsOpen && isAgency && authenticated && boundUserId && (
-                <BrandsModal
-                    key={`brands-${boundUserId}`}
-                    open={brandsOpen}
-                    onOpenChange={setBrandsOpen}
-                    expectedUserId={boundUserId}
-                />
-            )}
+                {brandsOpen && isAgency && authenticated && boundUserId && (
+                    <BrandsModal
+                        key={`brands-${boundUserId}`}
+                        open={brandsOpen}
+                        onOpenChange={setBrandsOpen}
+                        expectedUserId={boundUserId}
+                    />
+                )}
 
-            {remindersOpen && proActive && authenticated && boundUserId && (
-                <RemindersModal
-                    key={`rem-${boundUserId}`}
-                    open={remindersOpen}
-                    onOpenChange={setRemindersOpen}
-                    expectedUserId={boundUserId}
-                />
-            )}
+                {remindersOpen && proActive && authenticated && boundUserId && (
+                    <RemindersModal
+                        key={`rem-${boundUserId}`}
+                        open={remindersOpen}
+                        onOpenChange={setRemindersOpen}
+                        expectedUserId={boundUserId}
+                    />
+                )}
 
-            {recurringOpen && proActive && authenticated && boundUserId && (
-                <RecurringModal
-                    key={boundUserId}
-                    open={recurringOpen}
-                    onOpenChange={setRecurringOpen}
-                    invoices={savedInvoices}
-                    currentDraft={getValues()}
-                    expectedUserId={boundUserId}
-                    onInvoiceGenerated={upsertSavedInvoiceFromServer}
-                />
-            )}
+                {recurringOpen && proActive && authenticated && boundUserId && (
+                    <RecurringModal
+                        key={boundUserId}
+                        open={recurringOpen}
+                        onOpenChange={setRecurringOpen}
+                        invoices={savedInvoices}
+                        currentDraft={getValues()}
+                        expectedUserId={boundUserId}
+                        onInvoiceGenerated={upsertSavedInvoiceFromServer}
+                    />
+                )}
 
-            {caPackOpen && (
-                <CaPackModal
-                    open={caPackOpen}
-                    onOpenChange={setCaPackOpen}
-                    invoices={savedInvoices}
-                    proActive={proActive}
-                    onOpenProModal={() => setProModalOpen(true)}
-                />
-            )}
+                {caPackOpen && (
+                    <CaPackModal
+                        open={caPackOpen}
+                        onOpenChange={setCaPackOpen}
+                        invoices={savedInvoices}
+                        proActive={proActive}
+                        onOpenProModal={() => setProModalOpen(true)}
+                    />
+                )}
 
-            {proModalOpen && (
-                <ProModal
-                    open={proModalOpen}
-                    onOpenChange={setProModalOpen}
-                    defaultPlan="pro_yearly"
-                    defaultTab="activate"
-                />
-            )}
-        </main>
+                {proModalOpen && (
+                    <ProModal
+                        open={proModalOpen}
+                        onOpenChange={setProModalOpen}
+                        defaultPlan="pro_yearly"
+                        defaultTab="activate"
+                    />
+                )}
+            </main>
+        </TooltipProvider>
     );
 }

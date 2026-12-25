@@ -219,3 +219,108 @@
     cursor: default !important;
   }
 }
+
+/* Invoice Tracker motion & polish */
+@keyframes tracker-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tracker-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tracker-pulse-ring {
+  0%, 100% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.28);
+  }
+}
+
+@keyframes tracker-shimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.tracker-enter {
+  animation: tracker-fade-up 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tracker-row-enter {
+  animation: tracker-row-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tracker-live-dot {
+  animation: tracker-pulse-ring 2s ease-in-out infinite;
+}
+
+.tracker-cta-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.tracker-cta-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.2),
+    transparent
+  );
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+
+.tracker-cta-shimmer:hover::after {
+  animation: tracker-shimmer 750ms ease-out;
+}
+
+.tracker-press {
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 180ms ease;
+}
+
+.tracker-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tracker-enter,
+  .tracker-row-enter,
+  .tracker-live-dot,
+  .tracker-cta-shimmer:hover::after {
+    animation: none !important;
+  }
+
+  .tracker-press {
+    transition: none !important;
+  }
+}
