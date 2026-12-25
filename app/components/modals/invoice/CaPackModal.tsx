@@ -456,8 +456,7 @@ export default function CaPackModal({
                         ) : (
                             <>
                                 <span className="text-muted-foreground">
-                                    PDFs include &ldquo;Created with
-                                    BillMint&rdquo; footer on Free.
+                                    PDFs include BillMint Free Plan watermark on Free.
                                 </span>
                                 {onOpenProModal && (
                                     <button

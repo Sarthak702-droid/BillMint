@@ -1,5 +1,5 @@
 import React from "react";
-import { verifyProLicenseKey } from "@/lib/server/proLicense";
+import { resolveRequestEntitlement } from "@/lib/server/requirePlan";
 import { NextRequest, NextResponse } from "next/server";
 
 // Next Intl
@@ -252,10 +252,8 @@ export async function renderPdfBatch(
  * Never trusts the bare `?hideWatermark=1` query param alone.
  */
 async function hasValidServerProKey(req: NextRequest): Promise<boolean> {
-    const verification = await verifyProLicenseKey(
-        req.headers.get("x-billmint-license")
-    );
-    return verification.valid;
+    const entitlement = await resolveRequestEntitlement(req);
+    return entitlement.capabilities.remove_watermark;
 }
 
 /**

@@ -56,7 +56,7 @@ import {
     type EffectiveInvoiceStatus,
     type PaymentStatus,
 } from "@/lib/invoiceTracker";
-import { isProActive } from "@/lib/proStore";
+import { useEntitlement } from "@/hooks/useEntitlement";
 import type { InvoiceType } from "@/types";
 import {
     AlertTriangle,
@@ -269,7 +269,7 @@ export default function InvoicesTrackerClient() {
     const [search, setSearch] = useState("");
     const [sortBy, setSortBy] = useState<SortOption>("overdue_first");
     const [selectedCurrency, setSelectedCurrency] = useState<string>("INR");
-    const [proActive, setProActive] = useState(false);
+    const { isPro: proActive, isAgency } = useEntitlement();
     const [proModalOpen, setProModalOpen] = useState(false);
     const [caPackOpen, setCaPackOpen] = useState(false);
     const [pendingDeleteInvoice, setPendingDeleteInvoice] = useState<string | null>(null);
@@ -290,24 +290,7 @@ export default function InvoicesTrackerClient() {
         };
     }, []);
 
-    useEffect(() => {
-        let active = true;
-        const refreshPro = () => {
-            void isProActive()
-                .then((ok) => {
-                    if (active) setProActive(ok);
-                })
-                .catch(() => {
-                    if (active) setProActive(false);
-                });
-        };
-        refreshPro();
-        window.addEventListener("billmint:pro-updated", refreshPro);
-        return () => {
-            active = false;
-            window.removeEventListener("billmint:pro-updated", refreshPro);
-        };
-    }, []);
+
 
     const summary = useMemo(
         () => {
@@ -528,7 +511,7 @@ export default function InvoicesTrackerClient() {
                             {proActive ? (
                                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                                     <Crown className="h-3 w-3" />
-                                    Pro Active
+                                    {isAgency ? "Agency Active" : "Pro Active"}
                                 </span>
                             ) : (
                                 <button

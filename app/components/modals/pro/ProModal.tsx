@@ -28,11 +28,17 @@ import { toast } from "@/components/ui/use-toast";
 // Store
 import {
     ProPlanId,
+    PlanTier,
     activateLicenseKey,
     clearProLicense,
+    formatPlanLabel,
+    formatTierLabel,
+    hasTierAccess,
     isProActive,
     readProState,
+    resolvePlanTier,
     saveWaitlistEntry,
+    syncEntitlementFromServer,
 } from "@/lib/proStore";
 
 const FEATURE_OPTIONS = [
@@ -100,7 +106,9 @@ export default function ProModal({
     const [activating, setActivating] = useState(false);
     const [proActive, setProActive] = useState(false);
     const [activePlan, setActivePlan] = useState<ProPlanId>("free");
+    const [activeTier, setActiveTier] = useState<PlanTier>("free");
     const [activeKey, setActiveKey] = useState<string | undefined>(undefined);
+    const [boundEmail, setBoundEmail] = useState<string | null>(null);
     const [keyError, setKeyError] = useState<string | null>(null);
 
     useEffect(() => {
@@ -133,6 +141,16 @@ export default function ProModal({
     const handleSignOut = async () => {
         await signOut();
         setEmail("");
+        const synced = await syncEntitlementFromServer().catch(() => ({
+            plan: "free" as ProPlanId,
+            tier: "free" as PlanTier,
+        }));
+        const nextTier = synced.tier ?? resolvePlanTier(synced.plan);
+        setProActive(hasTierAccess(nextTier, "pro"));
+        setActivePlan(synced.plan);
+        setActiveTier(nextTier);
+        setActiveKey("licenseKey" in synced ? synced.licenseKey : undefined);
+        setBoundEmail("boundEmail" in synced ? synced.boundEmail ?? null : null);
         toast({
             title: "Signed out",
         });
@@ -148,18 +166,34 @@ export default function ProModal({
 
         let cancelled = false;
         (async () => {
-            const [active, state] = await Promise.all([
+            const [active, localState] = await Promise.all([
                 isProActive().catch(() => false),
-                readProState().catch(() => ({ plan: "free" as ProPlanId })),
+                readProState().catch(() => ({ plan: "free" as ProPlanId, tier: "free" as PlanTier })),
             ]);
             if (cancelled) return;
+            const localTier = ("tier" in localState && localState.tier) ? localState.tier : resolvePlanTier(localState.plan);
             setProActive(active);
-            setActivePlan(state.plan);
-            setActiveKey("licenseKey" in state ? state.licenseKey : undefined);
-            if ("waitlistEmail" in state && state.waitlistEmail) {
-                const savedEmail = state.waitlistEmail;
+            setActivePlan(localState.plan);
+            setActiveTier(localTier);
+            setActiveKey("licenseKey" in localState ? localState.licenseKey : undefined);
+            setBoundEmail("boundEmail" in localState ? localState.boundEmail ?? null : null);
+            if ("waitlistEmail" in localState && localState.waitlistEmail) {
+                const savedEmail = localState.waitlistEmail;
                 setEmail((prev) => prev || savedEmail);
             }
+
+            const synced = await syncEntitlementFromServer().catch(() => localState);
+            if (cancelled) return;
+            const syncedTier = ("tier" in synced && synced.tier) ? synced.tier : resolvePlanTier(synced.plan);
+            setProActive(hasTierAccess(syncedTier, "pro"));
+            setActivePlan(synced.plan);
+            setActiveTier(syncedTier);
+            setActiveKey(
+                "licenseKey" in synced
+                    ? synced.licenseKey ?? ("licenseKeyMasked" in synced ? synced.licenseKeyMasked ?? undefined : undefined)
+                    : undefined
+            );
+            setBoundEmail("boundEmail" in synced ? synced.boundEmail ?? null : null);
         })();
 
         return () => {
@@ -220,19 +254,25 @@ export default function ProModal({
             const result = await activateLicenseKey(licenseKey);
             if (!result.ok) {
                 setKeyError(
-                    result.error ?? "Invalid key format. Use BM-PRO-XXXX-XXXX."
+                    result.error ??
+                        "Invalid key format. Use BM-PRO-XXXX-XXXX or BM-AGY-XXXX-XXXX."
                 );
                 return;
             }
+            const nextPlan = result.state?.plan ?? "founding_lifetime";
+            const nextTier = result.state?.tier ?? resolvePlanTier(nextPlan);
             setProActive(true);
-            setActivePlan(result.state?.plan ?? "founding_lifetime");
+            setActivePlan(nextPlan);
+            setActiveTier(nextTier);
             setActiveKey(result.state?.licenseKey);
+            setBoundEmail(result.state?.boundEmail ?? session?.user?.email ?? null);
             setLicenseKey("");
-            window.dispatchEvent(new Event("billmint:pro-updated"));
             toast({
-                title: "BillMint Pro activated",
+                title: `BillMint ${formatTierLabel(nextTier)} activated`,
                 description:
-                    "PDF watermark removed in live preview and downloads.",
+                    nextTier === "agency"
+                        ? "Agency tier unlocked and linked to your BillMint account."
+                        : "Pro tier unlocked — PDF watermark removed in live preview and downloads.",
             });
         } finally {
             setActivating(false);
@@ -243,10 +283,11 @@ export default function ProModal({
         await clearProLicense();
         setProActive(false);
         setActivePlan("free");
+        setActiveTier("free");
         setActiveKey(undefined);
-        window.dispatchEvent(new Event("billmint:pro-updated"));
+        setBoundEmail(null);
         toast({
-            title: "Pro license cleared",
+            title: "License cleared on this device",
             description: "Switched back to the Free local-first plan.",
         });
     };
@@ -302,7 +343,7 @@ export default function ProModal({
                             <DialogTitle className="text-xl font-semibold tracking-tight">
                                 {tab === "waitlist"
                                     ? "Join Early Access Waitlist"
-                                    : "Activate Founding Lifetime Key"}
+                                    : "Activate Pro or Agency Key"}
                             </DialogTitle>
                             <DialogDescription className="text-sm text-muted-foreground">
                                 Signed in as{" "}
@@ -436,11 +477,16 @@ export default function ProModal({
                                     <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-700 dark:text-emerald-400" />
                                     <div className="text-sm">
                                         <p className="font-semibold text-foreground">
-                                            Pro Active ({activePlan.replaceAll("_", " ")})
+                                            {formatTierLabel(activeTier)} Active ({formatPlanLabel(activePlan)})
                                         </p>
                                         {activeKey && (
                                             <p className="font-mono text-xs text-muted-foreground">
                                                 {activeKey}
+                                            </p>
+                                        )}
+                                        {boundEmail && (
+                                            <p className="text-xs text-muted-foreground">
+                                                Linked to {boundEmail}
                                             </p>
                                         )}
                                     </div>
@@ -468,7 +514,7 @@ export default function ProModal({
                                 </label>
                                 <Input
                                     id="billmint-pro-key"
-                                    placeholder="BM-PRO-XXXX-XXXX"
+                                    placeholder="BM-PRO-XXXX-XXXX or BM-AGY-XXXX-XXXX"
                                     value={licenseKey}
                                     onChange={(e) => {
                                         setLicenseKey(e.target.value.toUpperCase());

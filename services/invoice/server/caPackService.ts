@@ -4,7 +4,7 @@ import { z } from "zod/v3";
 
 import { StoredInvoiceSchema } from "@/lib/schemas";
 import { computeTrackerSummary } from "@/lib/invoiceTracker";
-import { verifyProLicenseKey } from "@/lib/server/proLicense";
+import { resolveRequestEntitlement } from "@/lib/server/requirePlan";
 import { parseJsonBody } from "@/lib/server/validateRequest";
 import type { InvoiceType } from "@/types";
 
@@ -76,10 +76,8 @@ export async function generateCaPackService(
     );
     const safePeriod = sanitizeFilenamePart(data.periodLabel) || "monthly";
 
-    const verification = await verifyProLicenseKey(
-        req.headers.get("x-billmint-license")
-    );
-    const hideWatermark = verification.valid;
+    const entitlement = await resolveRequestEntitlement(req);
+    const hideWatermark = entitlement.capabilities.remove_watermark;
 
     try {
         // Build CSVs first so monetary bounds errors reject (400) before starting PDF work.
@@ -128,6 +126,7 @@ export async function generateCaPackService(
             generatedAt: new Date().toISOString(),
             periodLabel: data.periodLabel,
             locale,
+            planTier: entitlement.tier,
             watermarkRemoved: hideWatermark,
             invoiceCount: invoices.length,
             summary,

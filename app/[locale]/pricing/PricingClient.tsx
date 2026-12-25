@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { ArrowLeft, Check, KeyRound, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Check, Crown, KeyRound, ShieldCheck } from "lucide-react";
 
 import { Link } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
-import type { ProPlanId } from "@/lib/proStore";
+import { useEntitlement } from "@/hooks/useEntitlement";
+import { formatPlanLabel, formatTierLabel, type ProPlanId } from "@/lib/proStore";
 
 const ProModal = dynamic(
     () => import("@/app/components/modals/pro/ProModal"),
@@ -32,7 +33,7 @@ const PRO_FEATURES = [
     "Auto WhatsApp & email payment reminders",
     "Recurring invoices for retainer clients",
     "Monthly CA Zip Pack (PDFs + GST CSV)",
-    "Remove “Created with BillMint” PDF footer",
+    "Remove BillMint Free watermark & footer badge",
 ];
 
 const AGENCY_FEATURES = [
@@ -44,6 +45,7 @@ const AGENCY_FEATURES = [
 ];
 
 export default function PricingClient() {
+    const { tier, plan, isPro, boundEmail, licenseKeyMasked } = useEntitlement();
     const [cycle, setCycle] = useState<BillingCycle>("yearly");
     const [modalOpen, setModalOpen] = useState(false);
     const [selectedPlan, setSelectedPlan] = useState<ProPlanId>("pro_yearly");
@@ -110,6 +112,35 @@ export default function PricingClient() {
                         only when you want Cloud Sync, Auto Reminders, and
                         Monthly CA Packs.
                     </p>
+
+                    {isPro && (
+                        <div className="mt-6 inline-flex flex-wrap items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/90 px-4 py-2 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">
+                            <Crown className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                            <span className="font-semibold">
+                                {formatTierLabel(tier)} Active
+                            </span>
+                            <span className="text-emerald-700 dark:text-emerald-300">
+                                ({formatPlanLabel(plan)})
+                            </span>
+                            {licenseKeyMasked && (
+                                <span className="font-mono text-xs opacity-80">
+                                    • {licenseKeyMasked}
+                                </span>
+                            )}
+                            {boundEmail && (
+                                <span className="text-xs opacity-85">
+                                    • Linked to {boundEmail}
+                                </span>
+                            )}
+                            <button
+                                type="button"
+                                onClick={openActivate}
+                                className="ml-1 font-semibold underline underline-offset-4 hover:opacity-80"
+                            >
+                                Manage License
+                            </button>
+                        </div>
+                    )}
 
                     {/* Billing toggle */}
                     <div className="mt-8 inline-flex items-center rounded-xl bg-muted p-1 text-sm font-medium">
@@ -183,7 +214,7 @@ export default function PricingClient() {
                     {/* Pro (Recommended) */}
                     <section className="relative flex flex-col rounded-2xl border-2 border-emerald-600 bg-card p-7 shadow-lg dark:border-emerald-500">
                         <span className="absolute -top-3 left-6 rounded-md bg-emerald-700 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-white dark:bg-emerald-600">
-                            Recommended
+                            {tier === "pro" ? "Current Plan" : "Recommended"}
                         </span>
 
                         <div>
@@ -229,7 +260,18 @@ export default function PricingClient() {
                     </section>
 
                     {/* Agency */}
-                    <section className="flex flex-col rounded-2xl border border-border bg-card p-7">
+                    <section
+                        className={`relative flex flex-col rounded-2xl bg-card p-7 ${
+                            tier === "agency"
+                                ? "border-2 border-emerald-600 shadow-lg dark:border-emerald-500"
+                                : "border border-border"
+                        }`}
+                    >
+                        {tier === "agency" && (
+                            <span className="absolute -top-3 left-6 rounded-md bg-emerald-700 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-white dark:bg-emerald-600">
+                                Current Plan
+                            </span>
+                        )}
                         <div>
                             <h2 className="text-lg font-semibold text-foreground">
                                 Agency / Studio

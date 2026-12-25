@@ -1,5 +1,8 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { useState } from "react";
+
 // RHF
 import { useFormContext } from "react-hook-form";
 
@@ -9,6 +12,9 @@ import { toast } from "@/components/ui/use-toast";
 
 // Components
 import { BaseButton, SendPdfToEmailModal, Subheading } from "@/app/components";
+
+// Hooks
+import { useEntitlement } from "@/hooks/useEntitlement";
 
 // Contexts
 import { useInvoiceContext } from "@/contexts/InvoiceContext";
@@ -23,6 +29,7 @@ import { InvoiceType } from "@/types";
 // Icons
 import {
     BookmarkIcon,
+    Crown,
     DownloadCloudIcon,
     Eye,
     FileText,
@@ -32,7 +39,15 @@ import {
     Printer,
 } from "lucide-react";
 
+const ProModal = dynamic(
+    () => import("@/app/components/modals/pro/ProModal"),
+    { ssr: false }
+);
+
 export default function FinalPdf() {
+    const [proModalOpen, setProModalOpen] = useState(false);
+    const { capabilities } = useEntitlement();
+    const hideWatermark = capabilities.remove_watermark;
     const {
         pdfUrl,
         removeFinalPdf,
@@ -135,6 +150,30 @@ export default function FinalPdf() {
                     </SendPdfToEmailModal>
                 </div>
             </div>
+
+            {!hideWatermark && (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs print:hidden">
+                    <span className="text-muted-foreground">
+                        PDF includes BillMint Free Plan watermark
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => setProModalOpen(true)}
+                        className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                    >
+                        <Crown className="h-3.5 w-3.5" />
+                        Remove Watermark
+                    </button>
+                </div>
+            )}
+
+            {proModalOpen && (
+                <ProModal
+                    open={proModalOpen}
+                    onOpenChange={setProModalOpen}
+                    defaultPlan="founding_lifetime"
+                />
+            )}
 
             {/*
              * Mobile browsers (Safari in particular) routinely refuse to render
