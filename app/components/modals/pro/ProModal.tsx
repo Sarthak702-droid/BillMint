@@ -1302,38 +1302,16 @@ export default function ProModal({
                                                     )}
                                                 </div>
                                             </div>
-                                            {canManageDbSubscription ? (
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    onClick={() => {
-                                                        setCancelInitialMode(
-                                                            activeCancelAtPeriodEnd ||
-                                                                activeIsLifetime ||
-                                                                activeIsGrace
-                                                                ? "immediate"
-                                                                : "period_end"
-                                                        );
-                                                        setCancelDialogOpen(true);
-                                                    }}
-                                                    className="shrink-0 text-destructive hover:text-destructive"
-                                                >
-                                                    <XCircle className="mr-1 h-4 w-4" />
-                                                    {activeCancelAtPeriodEnd ? "End Now" : "Cancel"}
-                                                </Button>
-                                            ) : (
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    onClick={handleClearLocalKey}
-                                                    className="shrink-0 text-destructive hover:text-destructive"
-                                                >
-                                                    <XCircle className="mr-1 h-4 w-4" />
-                                                    Clear Key
-                                                </Button>
-                                            )}
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={handleClearLocalKey}
+                                                className="shrink-0 text-destructive hover:text-destructive"
+                                            >
+                                                <XCircle className="mr-1 h-4 w-4" />
+                                                Clear Key
+                                            </Button>
                                         </div>
                                     )}
 
