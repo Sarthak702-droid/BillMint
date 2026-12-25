@@ -73,6 +73,7 @@ import {
     FileText,
     IndianRupee,
     Layers,
+    LifeBuoy,
     MessageCircle,
     PieChart,
     Plus,
@@ -123,6 +124,10 @@ const BulkCaPackModal = dynamic(
     { ssr: false }
 );
 
+const SupportModal = dynamic(
+    () => import("@/app/components/modals/agency/SupportModal"),
+    { ssr: false }
+);
 
 type FilterTab = "all" | EffectiveInvoiceStatus;
 type SortOption = "updated" | "overdue_first" | "due_soon" | "amount_desc";
@@ -321,6 +326,7 @@ export default function InvoicesTrackerClient() {
     const [teamOpen, setTeamOpen] = useState(false);
     const [acceptInviteOpen, setAcceptInviteOpen] = useState(false);
     const [bulkCaPackOpen, setBulkCaPackOpen] = useState(false);
+    const [supportOpen, setSupportOpen] = useState(false);
     const [pendingDeleteInvoice, setPendingDeleteInvoice] = useState<string | null>(null);
     const [dayKey, setDayKey] = useState(() => getLocalDayKey());
 
@@ -655,6 +661,25 @@ export default function InvoicesTrackerClient() {
                                 {proActive ? "Sign in to Sync" : "Cloud Sync · Pro"}
                             </Button>
                         )}
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                                if (isAgency && authenticated) {
+                                    setSupportOpen(true);
+                                } else {
+                                    setProModalOpen(true);
+                                }
+                            }}
+                        >
+                            <LifeBuoy className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            {isAgency && authenticated
+                                ? "Priority Support"
+                                : isAgency
+                                  ? "Sign in · Support"
+                                  : "Support · Agency"}
+                        </Button>
                         <Button
                             type="button"
                             variant="outline"
@@ -1430,6 +1455,14 @@ export default function InvoicesTrackerClient() {
                 </AlertDialogContent>
             </AlertDialog>
 
+            {supportOpen && isAgency && authenticated && boundUserId && (
+                <SupportModal
+                    key={`support-${boundUserId}`}
+                    open={supportOpen}
+                    onOpenChange={setSupportOpen}
+                    expectedUserId={boundUserId}
+                />
+            )}
 
             {bulkCaPackOpen && isAgency && authenticated && boundUserId && (
                 <BulkCaPackModal

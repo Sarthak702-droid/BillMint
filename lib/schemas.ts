@@ -632,7 +632,33 @@ const BulkCaPackRequestSchema = z.object({
   invoices: z.array(StoredInvoiceSchema).max(40).optional(),
 });
 
+const SupportTicketCategorySchema = z.enum([
+  "billing",
+  "reminders",
+  "gst_compliance",
+  "brands_team",
+  "technical",
+  "other",
+]);
+
+const SupportTicketPrioritySchema = z.enum(["high", "urgent"]);
+
+const SupportTicketCreateSchema = z.object({
+  subject: z.string().trim().min(3, "Subject must be at least 3 characters.").max(160),
+  category: SupportTicketCategorySchema.default("other"),
+  priority: SupportTicketPrioritySchema.default("high"),
+  message: z.string().trim().min(10, "Message must be at least 10 characters.").max(3000),
+});
+
+const SupportTicketUpdateSchema = z.object({
+  status: z.enum(["open", "resolved"]),
+});
+
 export {
+  SupportTicketCategorySchema,
+  SupportTicketCreateSchema,
+  SupportTicketPrioritySchema,
+  SupportTicketUpdateSchema,
   BulkCaPackRequestSchema,
   formatCalendarSafeDate,
   BrandPaymentInfoSchema,

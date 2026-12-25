@@ -111,6 +111,7 @@ function mapLogRow(row: Record<string, unknown>): ReminderLogEntry {
                 ? row.error_message.trim()
                 : null,
         attempts: Number(row.attempts ?? 0) || 0,
+        isPriority: Boolean(row.is_priority),
         sentAt: typeof row.sent_at === "string" ? row.sent_at : null,
         createdAt: String(row.created_at ?? ""),
         updatedAt: String(row.updated_at ?? ""),
@@ -494,6 +495,7 @@ export async function runRemindersForUser(
         deadlineMs?: number;
         maxEmails?: number;
         respectEnabledFlag?: boolean;
+        isPriority?: boolean;
     } = {}
 ): Promise<
     | {
@@ -520,6 +522,11 @@ export async function runRemindersForUser(
     const todayIst = options.todayIst ?? getTodayIstDateString();
     const deadlineMs = options.deadlineMs ?? Date.now() + 25_000;
     const maxEmails = Math.max(0, options.maxEmails ?? 20);
+    const isPriority =
+        options.isPriority !== undefined
+            ? options.isPriority
+            : hasTierAccess((await getEntitlementForUser(userId)).tier, "agency");
+
     const [settingsRes, invRes, priorLogsRes] = await Promise.all([
         supabase
             .from("reminder_settings")
@@ -660,6 +667,7 @@ export async function runRemindersForUser(
                     message_text: evaluation.messageText,
                     whatsapp_url: waUrl,
                     attempts: channel === "email" ? 1 : 0,
+                    is_priority: isPriority,
                     next_attempt_at:
                         channel === "email"
                             ? new Date(Date.now() + 5 * 60_000).toISOString()
@@ -899,6 +907,7 @@ export async function runDueRemindersCron(
                 deadlineMs,
                 maxEmails: remainingEmails,
                 respectEnabledFlag: true,
+                isPriority: hasTierAccess(entitlement.tier, "agency"),
             });
             if (runRes.ok) {
                 remindersCreated += runRes.createdCount;
@@ -942,6 +951,7 @@ export async function runDueRemindersCron(
             .in("status", ["pending", "failed"])
             .lt("attempts", MAX_EMAIL_ATTEMPTS)
             .lte("next_attempt_at", nowIso)
+            .order("is_priority", { ascending: false })
             .order("next_attempt_at", { ascending: true })
             .limit(remainingRetryBudget);
 
