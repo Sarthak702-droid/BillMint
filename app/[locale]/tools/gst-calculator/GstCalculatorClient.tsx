@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 import { toast } from "@/components/ui/use-toast";
@@ -136,6 +136,31 @@ export default function GstCalculatorClient({ locale }: { locale: string }) {
     const [showMargin, setShowMargin] = useState<boolean>(false);
     const [rawMargin, setRawMargin] = useState<string>("15");
     const [copied, setCopied] = useState<boolean>(false);
+
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const modeParam = params.get("mode");
+        if (modeParam === "exclusive" || modeParam === "inclusive") {
+            setMode(modeParam);
+        }
+        const amountParam = params.get("amount");
+        if (amountParam !== null) {
+            const parsed = parseFloat(amountParam);
+            if (Number.isFinite(parsed) && parsed > 0) {
+                setRawAmount(String(parsed));
+            }
+        }
+        const rateParam = params.get("rate");
+        if (rateParam !== null) {
+            const parsed = parseFloat(rateParam);
+            if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 100) {
+                setRate(parsed);
+                if (!(PRESET_SLABS as readonly number[]).includes(parsed)) {
+                    setCustomRateRaw(String(parsed));
+                }
+            }
+        }
+    }, []);
 
     const parsedAmount = parseFloat(rawAmount);
     const amountInvalid =
