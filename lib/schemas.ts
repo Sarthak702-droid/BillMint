@@ -518,6 +518,25 @@ const RecurringScheduleUpdateSchema = z.object({
   templateInvoice: StoredInvoiceSchema.optional(),
 });
 
+const ReminderSettingsUpdateSchema = z.object({
+  enabled: z.boolean(),
+  emailEnabled: z.boolean(),
+  whatsappEnabled: z.boolean(),
+  remindBeforeDays: z.coerce.number().int().min(0).max(30),
+  remindOnDueDate: z.boolean(),
+  overdueIntervalDays: z.coerce.number().int().min(1).max(30),
+  maxRemindersPerInvoice: z.coerce.number().int().min(1).max(20),
+  customNote: z.string().max(400).default(""),
+});
+
+const ReminderLogPatchSchema = z.object({
+  status: z.enum(["sent", "dismissed"]),
+});
+
+const ReminderRunSchema = z.object({
+  invoiceNumber: z.string().trim().min(1).max(120).optional(),
+});
+
 export {
   formatCalendarSafeDate,
   CloudSyncBusinessProfileSchema,
@@ -529,6 +548,9 @@ export {
   RecurringScheduleCreateSchema,
   RecurringScheduleUpdateSchema,
   RecurringStatusSchema,
+  ReminderLogPatchSchema,
+  ReminderRunSchema,
+  ReminderSettingsUpdateSchema,
   StoredInvoiceSchema,
 };
 

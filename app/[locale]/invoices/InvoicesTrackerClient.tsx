@@ -61,6 +61,7 @@ import type { InvoiceType } from "@/types";
 import {
     AlertTriangle,
     Archive,
+    BellRing,
     BookmarkPlus,
     CheckCircle2,
     Clock,
@@ -94,6 +95,10 @@ const RecurringModal = dynamic(
     { ssr: false }
 );
 
+const RemindersModal = dynamic(
+    () => import("@/app/components/modals/invoice/RemindersModal"),
+    { ssr: false }
+);
 
 
 
@@ -292,6 +297,7 @@ export default function InvoicesTrackerClient() {
     const [proModalOpen, setProModalOpen] = useState(false);
     const [caPackOpen, setCaPackOpen] = useState(false);
     const [recurringOpen, setRecurringOpen] = useState(false);
+    const [remindersOpen, setRemindersOpen] = useState(false);
     const [pendingDeleteInvoice, setPendingDeleteInvoice] = useState<string | null>(null);
     const [dayKey, setDayKey] = useState(() => getLocalDayKey());
 
@@ -626,6 +632,25 @@ export default function InvoicesTrackerClient() {
                                 {proActive ? "Sign in to Sync" : "Cloud Sync · Pro"}
                             </Button>
                         )}
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                                if (proActive && authenticated) {
+                                    setRemindersOpen(true);
+                                } else {
+                                    setProModalOpen(true);
+                                }
+                            }}
+                        >
+                            <BellRing className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            {proActive && authenticated
+                                ? "Reminders"
+                                : proActive
+                                  ? "Sign in · Reminders"
+                                  : "Reminders · Pro"}
+                        </Button>
                         <Button
                             type="button"
                             variant="outline"
@@ -1319,6 +1344,14 @@ export default function InvoicesTrackerClient() {
 
 
 
+            {remindersOpen && proActive && authenticated && boundUserId && (
+                <RemindersModal
+                    key={`rem-${boundUserId}`}
+                    open={remindersOpen}
+                    onOpenChange={setRemindersOpen}
+                    expectedUserId={boundUserId}
+                />
+            )}
 
             {recurringOpen && proActive && authenticated && boundUserId && (
                 <RecurringModal

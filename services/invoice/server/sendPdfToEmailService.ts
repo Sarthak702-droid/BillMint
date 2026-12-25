@@ -8,6 +8,7 @@ import { render } from "@react-email/render";
 
 // Components
 import SendPdfEmail from "@/app/components/templates/email/SendPdfEmail";
+import PaymentReminderEmail from "@/app/components/templates/email/PaymentReminderEmail";
 
 // Helpers
 import { fileToBuffer, isValidEmail } from "@/lib/helpers";
@@ -281,5 +282,71 @@ export async function sendInvoiceEmailFromServer(
         return { sent: false, error: "Email dispatch failed." };
     } finally {
         deadlineTransport?.close();
+    }
+}
+
+/**
+ * Sends a payment reminder email without blocking on PDF generation.
+ * Used by both manual "Run Reminders Now" and /api/cron/reminders.
+ */
+export async function sendPaymentReminderEmailFromServer(params: {
+    to: string;
+    invoiceNumber: string;
+    sellerName: string;
+    clientName: string;
+    amountDueText: string;
+    dueDateText: string;
+    statusLabel: string;
+    messageText: string;
+}): Promise<{ sent: boolean; unconfigured?: boolean; error?: string }> {
+    if (!isEmailConfigured()) {
+        return {
+            sent: false,
+            unconfigured: true,
+            error: "Email service is not configured on this server.",
+        };
+    }
+
+    const trimmedEmail = params.to.trim();
+    if (!isValidEmail(trimmedEmail)) {
+        return { sent: false, error: "Invalid recipient email address." };
+    }
+
+    const sanitizeHeader = (value: string, maxLen: number) =>
+        value.replace(/[\r\n\x00-\x1F]+/g, " ").trim().slice(0, maxLen);
+
+    const safeInvoiceNumber =
+        sanitizeHeader(params.invoiceNumber, MAX_INVOICE_NUMBER_LENGTH) || "INV";
+    const safeSellerName = sanitizeHeader(params.sellerName, 120) || "BillMint User";
+    const safeClientName = sanitizeHeader(params.clientName, 120) || "Customer";
+    const safeAmountText = sanitizeHeader(params.amountDueText, 60) || "Due";
+    const safeDueDate = sanitizeHeader(params.dueDateText, 40) || "—";
+    const safeStatus = sanitizeHeader(params.statusLabel, 40) || "Payment Due";
+    const safeMessage = params.messageText.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]+/g, "").trim().slice(0, 1200);
+
+    try {
+        const emailHTML = await Promise.resolve(
+            render(
+                PaymentReminderEmail({
+                    invoiceNumber: safeInvoiceNumber,
+                    sellerName: safeSellerName,
+                    clientName: safeClientName,
+                    amountDueText: safeAmountText,
+                    dueDateText: safeDueDate,
+                    statusLabel: safeStatus,
+                    messageText: safeMessage,
+                })
+            )
+        );
+        await transporter.sendMail({
+            from: `"BillMint" <${NODEMAILER_EMAIL}>`,
+            to: trimmedEmail,
+            subject: `Payment Reminder: Invoice #${safeInvoiceNumber} (${safeAmountText}) — ${safeSellerName}`,
+            html: emailHTML,
+        });
+        return { sent: true };
+    } catch (error) {
+        console.error("[billmint:reminder-email] failed:", error);
+        return { sent: false, error: "Email dispatch failed." };
     }
 }
