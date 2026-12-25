@@ -44,6 +44,85 @@ export function templateCtx(data: TemplateProps): PartCtx {
     };
 }
 
+function WatermarkMark({
+    size = 14,
+    bracketColor = "#10B981",
+    inkColor = "#0F172A",
+}: {
+    size?: number;
+    bracketColor?: string;
+    inkColor?: string;
+}) {
+    return (
+        <svg
+            width={size}
+            height={size}
+            viewBox="0 0 36 36"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            className="shrink-0"
+            aria-hidden="true"
+        >
+            <path
+                d="M3 11V6C3 4.34315 4.34315 3 6 3H11"
+                stroke={bracketColor}
+                strokeWidth="2.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+            />
+            <path
+                d="M25 3H30C31.6569 3 33 4.34315 33 6V11"
+                stroke={bracketColor}
+                strokeWidth="2.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+            />
+            <path
+                d="M33 25V30C33 31.6569 31.6569 33 30 33H25"
+                stroke={bracketColor}
+                strokeWidth="2.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+            />
+            <path
+                d="M11 33H6C4.34315 33 3 31.6569 3 30V25"
+                stroke={bracketColor}
+                strokeWidth="2.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+            />
+            <rect
+                x="10"
+                y="9"
+                width="16"
+                height="18"
+                rx="2.5"
+                stroke={inkColor}
+                strokeWidth="2.4"
+            />
+            <line
+                x1="14"
+                y1="14.5"
+                x2="22"
+                y2="14.5"
+                stroke={inkColor}
+                strokeWidth="2.2"
+                strokeLinecap="round"
+            />
+            <line
+                x1="14"
+                y1="19"
+                x2="20"
+                y2="19"
+                stroke={inkColor}
+                strokeWidth="2.2"
+                strokeLinecap="round"
+            />
+            <circle cx="21.5" cy="22.8" r="1.8" fill={bracketColor} />
+        </svg>
+    );
+}
+
 /**
  * The sheet every layout sits on.
  *
@@ -91,18 +170,93 @@ export default function TemplateFrame({
                  * `overflow-hidden` on the sheet is a pagination hazard —
                  * anything landing on page 2 can be clipped away entirely.
                  */
-                className={`flex min-h-[30rem] flex-col overflow-hidden rounded-xl bg-white lg:min-h-[60rem] print:min-h-[1123px] print:overflow-visible print:rounded-none ${
+                className={`relative flex min-h-[30rem] flex-col overflow-hidden rounded-xl bg-white lg:min-h-[60rem] print:min-h-[1123px] print:overflow-visible print:rounded-none ${
                     bare ? "" : scale.page
                 }`}
             >
-                {children}
                 {!hideWatermark && (
                     <div
-                        className={`mt-auto pt-4 text-center text-[9px] tracking-wide text-slate-400 ${
-                            bare ? "px-6 pb-4 sm:px-10" : ""
-                        }`}
+                        aria-hidden="true"
+                        dir="ltr"
+                        data-watermark="diagonal"
+                        className="pointer-events-none absolute inset-0 z-10 flex select-none items-center justify-center overflow-hidden print:fixed print:inset-0 print:overflow-hidden"
                     >
-                        Created with BillMint · Instant GST &amp; UPI Invoicing
+                        <div
+                            className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-9 py-4"
+                            style={{
+                                transform: "rotate(-24deg)",
+                                borderColor: "rgba(15, 23, 42, 0.085)",
+                                backgroundColor: "rgba(255, 255, 255, 0.02)",
+                            }}
+                        >
+                            <div className="flex items-center gap-2.5">
+                                <WatermarkMark
+                                    size={24}
+                                    bracketColor="rgba(16, 185, 129, 0.2)"
+                                    inkColor="rgba(15, 23, 42, 0.1)"
+                                />
+                                <span
+                                    className="text-2xl font-extrabold uppercase tracking-[0.22em] sm:text-3xl"
+                                    style={{ color: "rgba(15, 23, 42, 0.08)" }}
+                                >
+                                    BILL
+                                    <span style={{ color: "rgba(16, 185, 129, 0.16)" }}>
+                                        MINT
+                                    </span>
+                                </span>
+                            </div>
+                            <span
+                                className="mt-1 text-[10px] font-bold uppercase tracking-[0.34em]"
+                                style={{ color: "rgba(15, 23, 42, 0.095)" }}
+                            >
+                                FREE PLAN · BILLMINT.IN
+                            </span>
+                        </div>
+                    </div>
+                )}
+
+                {children}
+
+                {!hideWatermark && (
+                    <div
+                        dir="ltr"
+                        data-watermark="footer"
+                        className={`relative z-20 mt-auto ${
+                            bare ? "" : "pt-4"
+                        }`}
+                        style={{
+                            pageBreakInside: "avoid",
+                            breakInside: "avoid",
+                        }}
+                    >
+                        <div
+                            className={`flex flex-wrap items-center justify-between gap-2 text-[9.5px] leading-tight text-slate-600 ${
+                                bare
+                                    ? "border-t border-slate-200/90 bg-slate-50/90 px-6 py-2.5 sm:px-10"
+                                    : "rounded-md border border-slate-200/90 bg-slate-50/90 px-3.5 py-2"
+                            }`}
+                        >
+                            <span className="inline-flex items-center gap-1.5">
+                                <WatermarkMark size={13} />
+                                <span>
+                                    Issued with{" "}
+                                    <strong className="font-semibold text-slate-800">
+                                        Bill<span className="text-emerald-600">Mint</span>
+                                    </strong>
+                                </span>
+                                <span className="rounded border border-emerald-600/25 bg-emerald-50 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-emerald-800">
+                                    Free Plan
+                                </span>
+                            </span>
+                            <a
+                                href="https://billmint.in"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-medium text-slate-500 no-underline hover:text-slate-800"
+                            >
+                                billmint.in · Free GST &amp; UPI Invoicing
+                            </a>
+                        </div>
                     </div>
                 )}
             </div>

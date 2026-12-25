@@ -26,6 +26,40 @@ const imageDataUrl = z
   );
 
 // Field Validators
+const ISO_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function formatCalendarSafeDate(val: Date | string | number): string {
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    const match = ISO_DATE_ONLY_RE.exec(trimmed);
+    if (match) {
+      const [, y, m, d] = match;
+      const year = Number(y);
+      const month = Number(m) - 1;
+      const day = Number(d);
+      const utc = new Date(Date.UTC(year, month, day));
+      if (
+        !Number.isNaN(utc.getTime()) &&
+        utc.getUTCFullYear() === year &&
+        utc.getUTCMonth() === month &&
+        utc.getUTCDate() === day
+      ) {
+        return utc.toLocaleDateString("en-US", {
+          ...DATE_OPTIONS,
+          timeZone: "UTC",
+        });
+      }
+      return "";
+    }
+  }
+  const parsed = new Date(val);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleDateString("en-US", {
+    ...DATE_OPTIONS,
+    timeZone: "Asia/Kolkata",
+  });
+}
+
 const fieldValidators = {
   name: z
     .string()
@@ -93,10 +127,18 @@ const fieldValidators = {
    */
   date: z
     .union([z.date(), z.string(), z.number()])
-    .pipe(z.coerce.date())
-    .transform((date) =>
-      new Date(date).toLocaleDateString("en-US", DATE_OPTIONS)
-    ),
+    .transform((val, ctx) => {
+      if (val === "" || val === null || val === undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid date" });
+        return z.NEVER;
+      }
+      const formatted = formatCalendarSafeDate(val);
+      if (!formatted) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid date" });
+        return z.NEVER;
+      }
+      return formatted;
+    }),
 
   // Items
   quantity: z.coerce
@@ -112,10 +154,10 @@ const fieldValidators = {
   // Strings
   string: z.string(),
   stringMin1: z.string().min(1, { message: "Must be at least 1 character" }),
-  stringToNumber: z.coerce.number(),
+  stringToNumber: z.coerce.number().finite().min(0).max(1_000_000_000_000),
 
   // Charges
-  stringToNumberWithMax: z.coerce.number().max(1000000),
+  stringToNumberWithMax: z.coerce.number().finite().min(0).max(1000000),
 
   stringOptional: z.string().optional(),
 
@@ -189,8 +231,25 @@ const ShippingDetailsSchema = z.object({
   costType: fieldValidators.string,
 });
 
+const SAFE_SIGNATURE_DATA_RE = /^data:image\/[a-z0-9.+-]+;base64,/i;
+const PROTOCOL_OR_URL_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+
+const safeSignatureData = (maxLen: number) =>
+  z
+    .string()
+    .max(maxLen)
+    .refine(
+      (value) => {
+        const trimmed = value.trim();
+        if (!trimmed) return true;
+        if (SAFE_SIGNATURE_DATA_RE.test(trimmed)) return true;
+        return !PROTOCOL_OR_URL_RE.test(trimmed);
+      },
+      { message: "Signature must be plain text or an embedded base64 image" }
+    );
+
 const SignatureSchema = z.object({
-  data: fieldValidators.string,
+  data: safeSignatureData(MAX_LOGO_CHARS),
   fontFamily: z
     .enum(SIGNATURE_FONTS.map((font) => font.name) as [string, ...string[]])
     .optional(),
@@ -230,6 +289,13 @@ const InvoiceDetailsSchema = z.object({
   paymentTerms: fieldValidators.stringMin1,
   signature: SignatureSchema.optional(),
   updatedAt: fieldValidators.stringOptional,
+  paymentStatus: z.enum(["unpaid", "paid", "partial", "draft"]).optional(),
+  paidAmount: fieldValidators.nonNegativeNumber.optional(),
+  paidAt: fieldValidators.stringOptional,
+  savedAtMs: z.number().optional(),
+  recurringScheduleId: z.string().max(120).optional(),
+  clientInvoiceId: z.string().max(128).optional(),
+  syncCollisionKey: z.string().max(160).optional(),
   pdfTemplate: z.number(),
 });
 
@@ -239,4 +305,382 @@ const InvoiceSchema = z.object({
   details: InvoiceDetailsSchema,
 });
 
-export { InvoiceSchema, ItemSchema };
+
+const optionalFormattedDate = z
+  .union([z.date(), z.string(), z.number()])
+  .optional()
+  .transform((val) => {
+    if (val === undefined || val === null || val === "") return "";
+    return formatCalendarSafeDate(val);
+  });
+
+const StoredPartySchema = z.object({
+  name: z.string().max(150).default(""),
+  address: z.string().max(250).default(""),
+  zipCode: z.string().max(32).default(""),
+  city: z.string().max(100).default(""),
+  country: z.string().max(100).default(""),
+  email: z.string().max(150).optional(),
+  phone: z.string().max(64).default(""),
+  gstin: z.string().max(32).optional(),
+  stateCode: z.string().max(16).optional(),
+  customInputs: z.array(CustomInputSchema).max(20).optional(),
+});
+
+const StoredItemSchema = z.object({
+  name: z.string().max(250).default(""),
+  description: z.string().max(1500).optional(),
+  hsnSac: z.string().max(32).optional(),
+  quantity: z.coerce.number().min(0).default(0),
+  unitPrice: z.coerce
+    .number()
+    .min(0)
+    .lte(Number.MAX_SAFE_INTEGER)
+    .default(0),
+  total: z.coerce.number().finite().min(0).max(1_000_000_000_000).default(0),
+});
+
+const StoredPaymentInformationSchema = z.object({
+  bankName: z.string().max(150).optional(),
+  accountName: z.string().max(150).optional(),
+  accountNumber: z.string().max(64).optional(),
+  ifscCode: z.string().max(32).optional(),
+  upiId: z.string().max(120).optional(),
+  upiPayeeName: z.string().max(150).optional(),
+});
+
+const StoredSignatureSchema = z.object({
+  data: safeSignatureData(MAX_LOGO_CHARS),
+  fontFamily: z
+    .enum(SIGNATURE_FONTS.map((font) => font.name) as [string, ...string[]])
+    .optional(),
+});
+
+const StoredInvoiceDetailsSchema = z.object({
+  theme: ThemeSchema.optional(),
+  invoiceLogo: imageDataUrl.optional(),
+  documentType: z.enum(["tax_invoice", "bill_of_supply"]).optional(),
+  placeOfSupply: z.string().max(64).optional(),
+  reverseCharge: z.boolean().optional(),
+  taxMode: z.enum(["intra", "inter"]).optional(),
+  invoiceNumber: z.string().max(120).default(""),
+  invoiceDate: optionalFormattedDate,
+  dueDate: optionalFormattedDate,
+  purchaseOrderNumber: z.string().max(120).optional(),
+  currency: z.string().max(16).default("INR"),
+  language: z.string().max(32).default("English"),
+  items: z.array(StoredItemSchema).max(200).default([]),
+  paymentInformation: StoredPaymentInformationSchema.optional(),
+  taxDetails: TaxDetailsSchema.optional(),
+  discountDetails: DiscountDetailsSchema.optional(),
+  shippingDetails: ShippingDetailsSchema.optional(),
+  subTotal: z.coerce.number().finite().min(0).max(1_000_000_000_000).default(0),
+  totalAmount: z.coerce.number().finite().min(0).max(1_000_000_000_000).default(0),
+  totalAmountInWords: z.string().max(500).default(""),
+  additionalNotes: z.string().max(2000).optional(),
+  paymentTerms: z.string().max(500).default(""),
+  signature: StoredSignatureSchema.optional(),
+  updatedAt: z.string().max(64).optional(),
+  paymentStatus: z.enum(["unpaid", "paid", "partial", "draft"]).optional(),
+  paidAmount: z.coerce.number().min(0).optional(),
+  paidAt: z.string().max(64).optional(),
+  savedAtMs: z.number().optional(),
+  recurringScheduleId: z.string().max(120).optional(),
+  clientInvoiceId: z.string().max(128).optional(),
+  syncCollisionKey: z.string().max(160).optional(),
+  pdfTemplate: z.coerce.number().int().min(1).max(50).default(1),
+});
+
+/**
+ * Schema for saved/synced/batch-exported invoices (such as Monthly CA Zip Pack
+ * and Cloud Sync). Enforces all SSRF, payload-size, and type bounds while
+ * permitting drafts that lack optional party/date fields.
+ */
+const StoredInvoiceSchema = z.object({
+  sender: StoredPartySchema,
+  receiver: StoredPartySchema,
+  details: StoredInvoiceDetailsSchema,
+});
+
+const CloudSyncPartySchema = StoredPartySchema.extend({
+  id: z.string().min(1).max(120),
+});
+
+const CloudSyncBusinessProfileSchema = z.object({
+  sender: StoredPartySchema.partial().optional(),
+  paymentInformation: StoredPaymentInformationSchema.partial().optional(),
+  defaultDocumentType: z.enum(["tax_invoice", "bill_of_supply"]).optional(),
+});
+
+const CloudSyncDeletedInvoiceSchema = z.object({
+  invoiceNumber: z
+    .string()
+    .min(1)
+    .max(120)
+    .refine((val) => val.trim().length > 0, {
+      message: "Invoice number cannot be blank.",
+    }),
+  deletedAtMs: z.coerce.number().int().min(0).max(9_999_999_999_999),
+  recurringScheduleId: z.string().max(120).optional(),
+  syncCollisionKey: z.string().max(160).optional(),
+  collisionOnly: z.boolean().optional(),
+});
+
+const CloudSyncPushSchema = z.object({
+  invoices: z.array(StoredInvoiceSchema).max(500).default([]),
+  deletedInvoices: z.array(CloudSyncDeletedInvoiceSchema).max(500).default([]),
+  businessProfile: CloudSyncBusinessProfileSchema.nullable().optional(),
+  businessProfileUpdatedAtMs: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(9_999_999_999_999)
+    .default(0),
+  senders: z.array(CloudSyncPartySchema).max(5000).optional(),
+  sendersUpdatedAtMs: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(9_999_999_999_999)
+    .default(0),
+  receivers: z.array(CloudSyncPartySchema).max(5000).optional(),
+  receiversUpdatedAtMs: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(9_999_999_999_999)
+    .default(0),
+});
+
+const CalendarDateStringSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, {
+    message: "Date must be in YYYY-MM-DD format.",
+  })
+  .refine((val) => {
+    const [y, m, d] = val.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return (
+      !Number.isNaN(dt.getTime()) &&
+      dt.getUTCFullYear() === y &&
+      dt.getUTCMonth() === m - 1 &&
+      dt.getUTCDate() === d
+    );
+  }, {
+    message: "Invalid calendar date.",
+  });
+
+const RecurringFrequencySchema = z.enum([
+  "weekly",
+  "monthly",
+  "quarterly",
+  "yearly",
+]);
+
+const RecurringStatusSchema = z.enum(["active", "paused", "completed"]);
+
+const RecurringScheduleCreateSchema = z.object({
+  frequency: RecurringFrequencySchema,
+  invoicePrefix: z
+    .string()
+    .trim()
+    .min(1)
+    .max(24)
+    .regex(/^[A-Za-z0-9_-]+$/, {
+      message: "Prefix can contain only letters, numbers, hyphens, and underscores.",
+    })
+    .default("RET"),
+  nextSequence: z.coerce.number().int().min(1).max(999_999).default(1),
+  dueDaysAfterIssue: z.coerce.number().int().min(0).max(365).default(15),
+  nextRunDate: CalendarDateStringSchema,
+  endDate: CalendarDateStringSchema.nullable().optional(),
+  autoEmail: z.boolean().default(false),
+  templateInvoice: StoredInvoiceSchema,
+});
+
+const RecurringScheduleUpdateSchema = z.object({
+  frequency: RecurringFrequencySchema.optional(),
+  invoicePrefix: z
+    .string()
+    .trim()
+    .min(1)
+    .max(24)
+    .regex(/^[A-Za-z0-9_-]+$/, {
+      message: "Prefix can contain only letters, numbers, hyphens, and underscores.",
+    })
+    .optional(),
+  nextSequence: z.coerce.number().int().min(1).max(999_999).optional(),
+  dueDaysAfterIssue: z.coerce.number().int().min(0).max(365).optional(),
+  nextRunDate: CalendarDateStringSchema.optional(),
+  endDate: CalendarDateStringSchema.nullable().optional(),
+  status: z.enum(["active", "paused"]).optional(),
+  autoEmail: z.boolean().optional(),
+  templateInvoice: StoredInvoiceSchema.optional(),
+});
+
+const ReminderSettingsUpdateSchema = z.object({
+  enabled: z.boolean(),
+  emailEnabled: z.boolean(),
+  whatsappEnabled: z.boolean(),
+  remindBeforeDays: z.coerce.number().int().min(0).max(30),
+  remindOnDueDate: z.boolean(),
+  overdueIntervalDays: z.coerce.number().int().min(1).max(30),
+  maxRemindersPerInvoice: z.coerce.number().int().min(1).max(20),
+  customNote: z.string().max(400).default(""),
+});
+
+const ReminderLogPatchSchema = z.object({
+  status: z.enum(["sent", "dismissed"]),
+});
+
+const ReminderRunSchema = z.object({
+  invoiceNumber: z.string().trim().min(1).max(120).optional(),
+});
+
+const SafeRasterLogoSchema = z
+  .string()
+  .max(700_000, { message: "Logo must be smaller than 500 KB." })
+  .refine(
+    (value) =>
+      value === "" ||
+      /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value),
+    {
+      message: "Logo must be a base64-encoded PNG, JPEG, or WebP image.",
+    }
+  );
+
+const BrandSenderSchema = z.object({
+  name: z.string().max(120).optional(),
+  address: z.string().max(250).optional(),
+  zipCode: z.string().max(24).optional(),
+  city: z.string().max(80).optional(),
+  country: z.string().max(80).optional(),
+  email: z.string().max(150).optional(),
+  phone: z.string().max(40).optional(),
+  gstin: z.string().max(20).optional(),
+  pan: z.string().max(20).optional(),
+  stateCode: z.string().max(8).optional(),
+});
+
+const BrandPaymentInfoSchema = z.object({
+  bankName: z.string().max(120).optional(),
+  accountName: z.string().max(120).optional(),
+  accountNumber: z.string().max(64).optional(),
+  ifscCode: z.string().max(32).optional(),
+  upiId: z.string().max(120).optional(),
+});
+
+const BrandProfileCreateSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  isDefault: z.boolean().default(false),
+  logoDataUrl: SafeRasterLogoSchema.nullable().optional(),
+  sender: BrandSenderSchema.default({}),
+  paymentInformation: BrandPaymentInfoSchema.default({}),
+  defaultDocumentType: z
+    .enum(["tax_invoice", "bill_of_supply"])
+    .default("tax_invoice"),
+  invoicePrefix: z
+    .string()
+    .trim()
+    .min(1)
+    .max(20)
+    .regex(/^[A-Za-z0-9_-]+$/, {
+      message: "Prefix can contain only letters, numbers, hyphens, and underscores.",
+    })
+    .default("INV"),
+});
+
+const BrandProfileUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  isDefault: z.boolean().optional(),
+  logoDataUrl: SafeRasterLogoSchema.nullable().optional(),
+  sender: BrandSenderSchema.optional(),
+  paymentInformation: BrandPaymentInfoSchema.optional(),
+  defaultDocumentType: z.enum(["tax_invoice", "bill_of_supply"]).optional(),
+  invoicePrefix: z
+    .string()
+    .trim()
+    .min(1)
+    .max(20)
+    .regex(/^[A-Za-z0-9_-]+$/, {
+      message: "Prefix can contain only letters, numbers, hyphens, and underscores.",
+    })
+    .optional(),
+});
+
+const AssignableTeamRoleSchema = z.enum(["admin", "editor", "viewer"]);
+
+const TeamMemberInviteSchema = z.object({
+  email: z.string().trim().email().max(254),
+  displayName: z.string().trim().max(120).default(""),
+  role: AssignableTeamRoleSchema.default("editor"),
+});
+
+const TeamMemberUpdateSchema = z.object({
+  role: AssignableTeamRoleSchema,
+});
+
+const TeamInviteAcceptSchema = z.object({
+  inviteToken: z.string().trim().min(16, "Enter a valid invite token.").max(256),
+});
+
+const BulkCaPackRequestSchema = z.object({
+  month: z.string().regex(/^\d{4}-\d{2}$/, "Select a valid billing month (YYYY-MM)."),
+  locale: z.string().trim().max(16).optional(),
+  brandKeys: z.array(z.string().trim().min(1).max(200)).max(15).optional(),
+  brandIds: z.array(z.string().uuid()).max(15).optional(),
+  invoices: z.array(StoredInvoiceSchema).max(40).optional(),
+});
+
+const SupportTicketCategorySchema = z.enum([
+  "billing",
+  "reminders",
+  "gst_compliance",
+  "brands_team",
+  "technical",
+  "other",
+]);
+
+const SupportTicketPrioritySchema = z.enum(["high", "urgent"]);
+
+const SupportTicketCreateSchema = z.object({
+  subject: z.string().trim().min(3, "Subject must be at least 3 characters.").max(160),
+  category: SupportTicketCategorySchema.default("other"),
+  priority: SupportTicketPrioritySchema.default("high"),
+  message: z.string().trim().min(10, "Message must be at least 10 characters.").max(3000),
+});
+
+const SupportTicketUpdateSchema = z.object({
+  status: z.enum(["open", "resolved"]),
+});
+
+export {
+  SupportTicketCategorySchema,
+  SupportTicketCreateSchema,
+  SupportTicketPrioritySchema,
+  SupportTicketUpdateSchema,
+  BulkCaPackRequestSchema,
+  formatCalendarSafeDate,
+  BrandPaymentInfoSchema,
+  BrandProfileCreateSchema,
+  BrandProfileUpdateSchema,
+  BrandSenderSchema,
+  CloudSyncBusinessProfileSchema,
+  CloudSyncPartySchema,
+  CloudSyncPushSchema,
+  InvoiceSchema,
+  ItemSchema,
+  RecurringFrequencySchema,
+  RecurringScheduleCreateSchema,
+  RecurringScheduleUpdateSchema,
+  RecurringStatusSchema,
+  ReminderLogPatchSchema,
+  ReminderRunSchema,
+  ReminderSettingsUpdateSchema,
+  AssignableTeamRoleSchema,
+  StoredInvoiceSchema,
+  TeamInviteAcceptSchema,
+  TeamMemberInviteSchema,
+  TeamMemberUpdateSchema,
+};
+

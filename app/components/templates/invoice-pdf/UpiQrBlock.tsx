@@ -46,7 +46,7 @@ export function UpiQrBlock({
 
     return (
         <div
-            className="mt-3 inline-flex flex-col items-center rounded-md border border-gray-200 bg-white p-3 text-center"
+            className="relative z-20 mt-3 inline-flex flex-col items-center rounded-md border border-gray-200 bg-white p-3 text-center"
             style={{ pageBreakInside: "avoid", breakInside: "avoid" }}
             data-edit-field="details.paymentInformation.upiId"
         >

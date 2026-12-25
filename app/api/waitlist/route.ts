@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod/v3";
 
-import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
+import { checkRateLimit, getClientKey, rateLimitResponse } from "@/lib/server/rateLimit";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import { parseJsonBody } from "@/lib/server/validateRequest";
 
@@ -29,13 +29,7 @@ export async function POST(req: NextRequest) {
     WAITLIST_RATE_WINDOW_MS
   );
   if (!limited.allowed) {
-    return NextResponse.json(
-      { ok: false, error: "Too many submissions. Please try again later." },
-      {
-        status: 429,
-        headers: { "Retry-After": String(limited.retryAfterSeconds) },
-      }
-    );
+    return rateLimitResponse(limited, "Too many submissions. Please try again later.");
   }
 
   const parsed = await parseJsonBody(

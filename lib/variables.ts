@@ -185,6 +185,9 @@ export const FORM_DEFAULT_VALUES = {
     additionalNotes: "",
     paymentTerms: "",
     totalAmountInWords: "",
+    paymentStatus: "unpaid" as const,
+    paidAmount: 0,
+    paidAt: "",
     pdfTemplate: 1,
     theme: {
       accentColor: "#10B981",
@@ -287,6 +290,9 @@ export const FORM_FILL_VALUES = {
     subTotal: "125000",
     totalAmount: "147500",
     totalAmountInWords: "Rupees One Lakh Forty-Seven Thousand Five Hundred Only",
+    paymentStatus: "unpaid" as const,
+    paidAmount: 0,
+    paidAt: "",
     pdfTemplate: 1,
     theme: {
       accentColor: "#10B981",

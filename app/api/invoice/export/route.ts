@@ -1,7 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 
 // Rate limiting
-import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
+import { checkRateLimit, getClientKey, rateLimitResponse } from "@/lib/server/rateLimit";
 
 // Services
 import { exportInvoiceService } from "@/services/invoice/server/exportInvoiceService";
@@ -16,13 +16,7 @@ export async function POST(req: NextRequest) {
         EXPORT_RATE_WINDOW_MS
     );
     if (!limited.allowed) {
-        return NextResponse.json(
-            { error: "Too many export requests. Please try again shortly." },
-            {
-                status: 429,
-                headers: { "Retry-After": String(limited.retryAfterSeconds) },
-            }
-        );
+        return rateLimitResponse(limited, "Too many export requests. Please try again shortly.");
     }
 
     const result = await exportInvoiceService(req);

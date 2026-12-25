@@ -1,20 +1,13 @@
 import type { Browser, Page } from "puppeteer-core";
-
 import { getBrowser } from "./browser";
 
 /**
- * A single reused Chromium page, serialised behind a lock.
+ * Keeps a single warm Puppeteer Page across requests so each PDF generation
+ * avoids paying browser.newPage() startup overhead (~100-300ms).
  *
- * `browser.newPage()` is far cheaper than launching Chromium, but it is not
- * free — it creates a target, a session and a fresh renderer process, which
- * measurably dominates what is left of the request once the browser itself is
- * shared. `setContent` replaces the whole document (style tags included), so a
- * page can be handed to the next request without leaking state from the last.
- *
- * The lock matters because a page has one document: two concurrent requests
- * sharing it would race, and the second would print the first's invoice. A
- * serverless instance handles one request at a time, but `next dev` and the
- * test suite do not.
+ * The page resets cleanly via setContent() on the next call, and because PDFs
+ * always render a fresh <!DOCTYPE html> document with inline styles, no DOM
+ * state leaks between requests.
  */
 let pagePromise: Promise<Page> | null = null;
 
@@ -24,26 +17,45 @@ let lock: Promise<unknown> = Promise.resolve();
 /** A4 at 96dpi, so `sm:` and `lg:` utilities resolve the way the preview does. */
 export const PDF_VIEWPORT = { width: 794, height: 1123, deviceScaleFactor: 1 };
 
-async function createPage(browser: Browser): Promise<Page> {
+async function createPage(browser: Browser, signal: AbortSignal): Promise<Page> {
     const page = await browser.newPage();
+    if (signal.aborted) {
+        void page.close().catch(() => undefined);
+        throw signal.reason ?? new Error("PDF page acquisition aborted.");
+    }
 
-    /*
-     * Without an explicit viewport Puppeteer defaults to 800x600, so `sm:`
-     * (640px) applied but `lg:` (1024px) silently never did — a whole tier of
-     * template styling was dead in the PDF and only in the PDF.
-     */
-    await page.setViewport(PDF_VIEWPORT);
+    const onAbort = () => {
+        void page.close().catch(() => undefined);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
 
-    // page.pdf() emulates print anyway, but being explicit means the `print:`
-    // variants also apply to anything measured before the pdf() call.
-    await page.emulateMediaType("print");
-
-    return page;
+    try {
+        // Defense-in-depth SSRF barrier: inline CSS + data: URLs never require network access.
+        await page.setRequestInterception(true);
+        page.on("request", (req) => {
+            const url = req.url();
+            if (url === "about:blank" || url.startsWith("data:")) {
+                void req.continue();
+            } else {
+                void req.abort("blockedbyclient");
+            }
+        });
+        await page.setViewport(PDF_VIEWPORT);
+        await page.emulateMediaType("print");
+        if (signal.aborted) {
+            void page.close().catch(() => undefined);
+            throw signal.reason ?? new Error("PDF page acquisition aborted.");
+        }
+        return page;
+    } catch (error) {
+        void page.close().catch(() => undefined);
+        throw error;
+    } finally {
+        signal.removeEventListener("abort", onAbort);
+    }
 }
 
-async function acquirePage(): Promise<Page> {
-    const browser = await getBrowser();
-
+async function acquirePage(signal: AbortSignal): Promise<Page> {
     if (pagePromise) {
         try {
             const existing = await pagePromise;
@@ -54,35 +66,173 @@ async function acquirePage(): Promise<Page> {
         pagePromise = null;
     }
 
-    pagePromise = createPage(browser).catch((error) => {
-        pagePromise = null;
-        throw error;
-    });
+    const browser: Browser = await getBrowser();
+    if (signal.aborted) {
+        throw signal.reason ?? new Error("PDF page acquisition aborted.");
+    }
 
-    return pagePromise;
+    const created = await createPage(browser, signal);
+    // Only publish to shared `pagePromise` after setup succeeds and wasn't aborted,
+    // so an expired attempt never leaks or closes a later caller's page.
+    pagePromise = Promise.resolve(created);
+    return created;
 }
+
+export type WithPdfPageOptions = {
+    /** Optional epoch ms deadline covering queue wait, page acquisition, and execution. */
+    deadlineMs?: number;
+    /** Factory for the error thrown when `deadlineMs` expires. */
+    createTimeoutError?: () => Error;
+};
 
 /**
  * Runs `fn` against the shared page, one caller at a time.
  *
- * A page that throws is discarded rather than reused, since it may be left
- * with a half-loaded document.
+ * Enforces `deadlineMs` across queue wait, page acquisition, and `fn` execution.
+ * Timing out while queued rejects immediately without interrupting the active holder;
+ * timing out while holding or acquiring the page isolates cleanup and frees `lock`.
  */
-export async function withPdfPage<T>(fn: (page: Page) => Promise<T>): Promise<T> {
-    const run = lock.then(async () => {
-        const page = await acquirePage();
-        try {
-            return await fn(page);
-        } catch (error) {
-            pagePromise = null;
-            await page.close().catch(() => undefined);
-            throw error;
-        }
+export async function withPdfPage<T>(
+    fn: (page: Page, signal: AbortSignal) => Promise<T>,
+    options?: WithPdfPageOptions
+): Promise<T> {
+    const buildTimeoutError = () =>
+        options?.createTimeoutError?.() ?? new Error("PDF page operation timed out.");
+
+    const deadlineMs = options?.deadlineMs;
+    if (deadlineMs !== undefined && Date.now() >= deadlineMs) {
+        return Promise.reject(buildTimeoutError());
+    }
+
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let settledCaller = false;
+    let acquiredTurn = false;
+    let activePage: Page | null = null;
+    let abortReject: ((err: unknown) => void) | null = null;
+    const abortPromise = new Promise<never>((_, reject) => {
+        abortReject = reject;
     });
+    // Prevent unhandled rejection when caller succeeds before any abort.
+    abortPromise.catch(() => undefined);
 
-    // Keep the chain alive even when this call rejects, or one failure would
-    // poison every request behind it.
-    lock = run.catch(() => undefined);
+    return new Promise<T>((resolveCaller, rejectCaller) => {
+        const failCaller = (error: unknown) => {
+            if (settledCaller) return;
+            settledCaller = true;
+            rejectCaller(error);
+        };
 
-    return run;
+        const succeedCaller = (value: T) => {
+            if (settledCaller) return;
+            settledCaller = true;
+            resolveCaller(value);
+        };
+
+        if (deadlineMs !== undefined) {
+            const remainingMs = deadlineMs - Date.now();
+            if (remainingMs <= 0) {
+                const timeoutError = buildTimeoutError();
+                controller.abort(timeoutError);
+                abortReject?.(timeoutError);
+                failCaller(timeoutError);
+                return;
+            }
+
+            timer = setTimeout(() => {
+                const timeoutError = buildTimeoutError();
+                controller.abort(timeoutError);
+                if (acquiredTurn) {
+                    pagePromise = null;
+                    if (activePage) {
+                        // Closing the active page unblocks hung setContent()/pdf() calls.
+                        void activePage.close().catch(() => undefined);
+                    }
+                }
+                abortReject?.(timeoutError);
+                failCaller(timeoutError);
+            }, remainingMs);
+        }
+
+        const run = lock.then(async () => {
+            // If the deadline expired while queued behind another request, skip
+            // opening or running `fn` and never disturb the previous caller's page.
+            if (
+                controller.signal.aborted ||
+                (deadlineMs !== undefined && Date.now() >= deadlineMs)
+            ) {
+                if (timer !== undefined) clearTimeout(timer);
+                if (!settledCaller) {
+                    const timeoutError = buildTimeoutError();
+                    controller.abort(timeoutError);
+                    failCaller(timeoutError);
+                }
+                return;
+            }
+
+            acquiredTurn = true;
+            let fnPromise: Promise<T> | undefined;
+
+            try {
+                const page = await Promise.race([
+                    acquirePage(controller.signal),
+                    abortPromise,
+                ]);
+                activePage = page;
+
+                if (controller.signal.aborted) {
+                    pagePromise = null;
+                    void page.close().catch(() => undefined);
+                    failCaller(controller.signal.reason ?? buildTimeoutError());
+                    return;
+                }
+
+                // Invoke `fn` inside try via Promise.resolve().then(...) so even a
+                // synchronous throw converts cleanly into an async rejection.
+                fnPromise = Promise.resolve().then(() =>
+                    fn(page, controller.signal)
+                );
+                const result = await Promise.race([fnPromise, abortPromise]);
+
+                if (controller.signal.aborted) {
+                    pagePromise = null;
+                    void page.close().catch(() => undefined);
+                    failCaller(controller.signal.reason ?? buildTimeoutError());
+                    return;
+                }
+
+                if (timer !== undefined) clearTimeout(timer);
+                succeedCaller(result);
+            } catch (error) {
+                pagePromise = null;
+                if (activePage) {
+                    await Promise.race([
+                        activePage.close().catch(() => undefined),
+                        new Promise<void>((r) => setTimeout(r, 1000)),
+                    ]);
+                }
+                if (fnPromise) {
+                    await Promise.race([
+                        fnPromise.catch(() => undefined),
+                        new Promise<void>((r) => setTimeout(r, 1000)),
+                    ]);
+                }
+                failCaller(
+                    controller.signal.aborted
+                        ? controller.signal.reason ?? buildTimeoutError()
+                        : error
+                );
+            } finally {
+                if (timer !== undefined) clearTimeout(timer);
+                if (controller.signal.aborted && activePage && !activePage.isClosed()) {
+                    pagePromise = null;
+                    void activePage.close().catch(() => undefined);
+                }
+            }
+        });
+
+        // Keep the chain alive even when this call rejects, or one failure would
+        // poison every request behind it.
+        lock = run.catch(() => undefined);
+    });
 }

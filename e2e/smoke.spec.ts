@@ -80,4 +80,62 @@ test.describe("BillMint smoke tests", () => {
         );
         expect(overflow).toBe(false);
     });
+    test("guide page renders interactive walkthrough without horizontal overflow", async ({
+        page,
+    }) => {
+        await page.goto("/en/guide");
+        await expect(
+            page.getByRole("heading", { level: 1, name: /How BillMint works/i })
+        ).toBeVisible();
+
+        // Step 1 interactive tax split simulation
+        await page.getByRole("button", { name: "27 → 29 Inter" }).click();
+        await expect(page.getByText("IGST @ 18% (Inter-state)")).toBeVisible();
+
+        // Switch to Step 2 and verify live UPI QR preview renders
+        await page.getByRole("tab", { name: /Add UPI ID/i }).click();
+        await expect(page.getByText("Scan & Pay")).toBeVisible();
+
+        // Switch to Step 3 and verify WhatsApp preview
+        await page.getByRole("tab", { name: /Download PDF/i }).click();
+        await page.getByRole("button", { name: /WhatsApp Share/i }).click();
+        await expect(
+            page.getByText("Pre-filled WhatsApp message")
+        ).toBeVisible();
+
+        const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth > window.innerWidth + 1
+        );
+        expect(overflow).toBe(false);
+    });
+    test("gst calculator handles exclusive/inclusive modes, margin, custom slab, and overflow", async ({
+        page,
+    }) => {
+        await page.goto("/en/tools/gst-calculator");
+        await expect(
+            page.getByRole("heading", { level: 1, name: /GST Calculator/i })
+        ).toBeVisible();
+
+        // Default 10,000 @ 18% exclusive intra-state => ₹11,800.00
+        await expect(page.getByText("₹11,800.00").first()).toBeVisible();
+
+        // Switch to Remove GST (Inclusive) => base extracted ₹8,474.58
+        await page.getByRole("tab", { name: /Remove GST/i }).click();
+        await expect(page.getByText("₹8,474.58").first()).toBeVisible();
+
+        // Switch back to Add GST and test Inter-state IGST + custom rate
+        await page.getByRole("tab", { name: /Add GST/i }).click();
+        await page.getByRole("button", { name: /Inter-state/i }).click();
+        await expect(page.getByText("IGST @ 18%")).toBeVisible();
+
+        // Open optional profit margin disclosure
+        await page.getByRole("button", { name: /Add profit margin/i }).click();
+        await expect(page.getByText("Profit (15%)")).toBeVisible();
+
+        // Check zero horizontal overflow
+        const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth > window.innerWidth + 1
+        );
+        expect(overflow).toBe(false);
+    });
 });

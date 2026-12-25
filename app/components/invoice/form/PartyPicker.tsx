@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { CLOUD_SYNCED_EVENT } from "@/lib/cloudSyncMeta";
+
 // RHF
 import { useFormContext } from "react-hook-form";
 
@@ -82,11 +84,16 @@ const PartyPicker = ({
      */
     useEffect(() => {
         let active = true;
-        readParties(kind).then((saved) => {
-            if (active) setParties(saved);
-        });
+        const load = () => {
+            readParties(kind).then((saved) => {
+                if (active) setParties(saved);
+            });
+        };
+        load();
+        window.addEventListener(CLOUD_SYNCED_EVENT, load);
         return () => {
             active = false;
+            window.removeEventListener(CLOUD_SYNCED_EVENT, load);
         };
     }, [kind]);
 

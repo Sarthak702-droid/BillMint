@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { Browser } from "puppeteer-core";
 
 
@@ -46,9 +49,66 @@ async function launchBrowser(): Promise<Browser> {
     }
 
     // Everywhere else — local dev, `next start`, a self-hosted server, CI —
-    // use the full `puppeteer` package, which ships its own Chromium.
+    // prefer `puppeteer`'s bundled Chromium, or fall back to Playwright/system
+    // Chromium if postinstall scripts were skipped.
     const puppeteer = (await import("puppeteer")).default;
+
+    const findFallbackExecutable = (): string | undefined => {
+        const envPath = process.env.PUPPETEER_EXECUTABLE_PATH?.trim();
+        if (envPath && fs.existsSync(envPath)) return envPath;
+
+        try {
+            const defaultPath = puppeteer.executablePath();
+            if (defaultPath && fs.existsSync(defaultPath)) return defaultPath;
+        } catch {
+            // Fall through to Playwright / system browser discovery.
+        }
+
+        const pwCache = path.join(os.homedir(), ".cache", "ms-playwright");
+        if (fs.existsSync(pwCache)) {
+            const dirs = fs
+                .readdirSync(pwCache)
+                .filter((d) => d.startsWith("chromium-"))
+                .sort()
+                .reverse();
+            for (const dir of dirs) {
+                const candidate = path.join(
+                    pwCache,
+                    dir,
+                    "chrome-linux64",
+                    "chrome"
+                );
+                if (fs.existsSync(candidate)) return candidate;
+            }
+        }
+
+        for (const sysPath of [
+            "/usr/bin/google-chrome",
+            "/usr/bin/chromium",
+            "/usr/bin/chromium-browser",
+        ]) {
+            if (fs.existsSync(sysPath)) return sysPath;
+        }
+        return undefined;
+    };
+
+    const executablePath = findFallbackExecutable();
+
+    // Chromium places SingletonSocket inside XDG_RUNTIME_DIR / TMPDIR. If a
+    // runner provides a long temp path (> 40 chars), Unix domain sockets fail
+    // with "Socket path too long" (108-byte sun_path limit).
+    const longTempDir =
+        (process.env.TMPDIR && process.env.TMPDIR.length > 40) ||
+        (process.env.XDG_RUNTIME_DIR &&
+            process.env.XDG_RUNTIME_DIR.length > 40);
+    const launchEnv =
+        process.platform !== "win32" && longTempDir && fs.existsSync("/tmp")
+            ? { ...process.env, TMPDIR: "/tmp", XDG_RUNTIME_DIR: "/tmp" }
+            : undefined;
+
     return puppeteer.launch({
+        ...(executablePath ? { executablePath } : {}),
+        ...(launchEnv ? { env: launchEnv } : {}),
         args: ["--no-sandbox", "--disable-setuid-sandbox"],
         headless: true,
     }) as unknown as Promise<Browser>;

@@ -1,5 +1,9 @@
 "use client";
 
+// React / Next
+import { useState } from "react";
+import dynamic from "next/dynamic";
+
 // RHF
 import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
 
@@ -32,7 +36,11 @@ import {
 // Contexts
 import { useTranslationContext } from "@/contexts/TranslationContext";
 
+// Hooks
+import { useEntitlement } from "@/hooks/useEntitlement";
+
 // Helpers
+import type { BrandProfile } from "@/lib/brands";
 import { saveBusinessProfile } from "@/lib/businessProfile";
 import {
     INDIAN_STATES,
@@ -48,12 +56,25 @@ import {
 } from "@/app/components/reusables/form-fields/fieldStyles";
 
 // Icons
-import { Plus } from "lucide-react";
+import { Building2, Plus } from "lucide-react";
+
+const BrandsModal = dynamic(
+    () => import("@/app/components/modals/agency/BrandsModal"),
+    { ssr: false }
+);
+
+const ProModal = dynamic(
+    () => import("@/app/components/modals/pro/ProModal"),
+    { ssr: false }
+);
 
 const BillFromSection = () => {
     const { control, getValues, setValue } = useFormContext();
 
     const { _t } = useTranslationContext();
+    const { isAgency, authenticated, boundUserId } = useEntitlement();
+    const [brandsOpen, setBrandsOpen] = useState(false);
+    const [proModalOpen, setProModalOpen] = useState(false);
 
     const documentType = useWatch({
         name: "details.documentType",
@@ -101,9 +122,52 @@ const BillFromSection = () => {
         remove(index);
     };
 
+    const handleApplyBrand = (brand: BrandProfile) => {
+        const s = brand.sender ?? {};
+        setValue("sender.name", s.name ?? "", { shouldDirty: true });
+        setValue("sender.address", s.address ?? "", { shouldDirty: true });
+        setValue("sender.zipCode", s.zipCode ?? "", { shouldDirty: true });
+        setValue("sender.city", s.city ?? "", { shouldDirty: true });
+        setValue("sender.country", s.country ?? "", { shouldDirty: true });
+        setValue("sender.email", s.email ?? "", { shouldDirty: true });
+        setValue("sender.phone", s.phone ?? "", { shouldDirty: true });
+        setValue("sender.gstin", s.gstin ?? "", { shouldDirty: true });
+        setValue("sender.pan", s.pan ?? "", { shouldDirty: true });
+        setValue("sender.stateCode", s.stateCode ?? "", { shouldDirty: true });
+        setValue("details.documentType", brand.defaultDocumentType, { shouldDirty: true });
+        setValue("details.invoiceLogo", brand.logoDataUrl ?? "", { shouldDirty: true });
+        const p = brand.paymentInformation ?? {};
+        setValue("details.paymentInformation.bankName", p.bankName ?? "", { shouldDirty: true });
+        setValue("details.paymentInformation.accountName", p.accountName ?? "", { shouldDirty: true });
+        setValue("details.paymentInformation.accountNumber", p.accountNumber ?? "", { shouldDirty: true });
+        setValue("details.paymentInformation.ifscCode", p.ifscCode ?? "", { shouldDirty: true });
+        setValue("details.paymentInformation.upiId", p.upiId ?? "", { shouldDirty: true });
+        toast({
+            title: "Brand applied",
+            description: `Invoice switched to ${brand.name}.`,
+        });
+    };
+
     return (
         <section className="flex flex-col gap-3">
-            <Subheading>{_t("form.steps.fromAndTo.billFrom")}:</Subheading>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <Subheading>{_t("form.steps.fromAndTo.billFrom")}:</Subheading>
+                <BaseButton
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                        if (isAgency && authenticated) {
+                            setBrandsOpen(true);
+                        } else {
+                            setProModalOpen(true);
+                        }
+                    }}
+                >
+                    <Building2 className="mr-1.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    {isAgency && authenticated ? "Switch Brand" : "Brands · Agency"}
+                </BaseButton>
+            </div>
 
             {/*
              * Your own details are the ones retyped on every invoice, not just
@@ -251,6 +315,21 @@ const BillFromSection = () => {
                 <Plus />
                 {_t("form.steps.fromAndTo.addCustomInput")}
             </BaseButton>
+            {brandsOpen && isAgency && authenticated && boundUserId && (
+                <BrandsModal
+                    key={`builder-brands-${boundUserId}`}
+                    open={brandsOpen}
+                    onOpenChange={setBrandsOpen}
+                    expectedUserId={boundUserId}
+                    onApplyBrand={handleApplyBrand}
+                />
+            )}
+            {proModalOpen && (
+                <ProModal
+                    open={proModalOpen}
+                    onOpenChange={setProModalOpen}
+                />
+            )}
         </section>
     );
 };

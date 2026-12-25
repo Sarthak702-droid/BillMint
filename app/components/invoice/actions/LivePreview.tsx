@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 
 // Next Intl
@@ -19,17 +20,23 @@ import { useTranslationContext } from "@/contexts/TranslationContext";
 import { useWizard } from "@/contexts/WizardContext";
 
 // Hooks
+import { useEntitlement } from "@/hooks/useEntitlement";
 import { useIsShell } from "@/hooks/useMediaQuery";
 import { useFitScale } from "@/hooks/useFitScale";
 
 // Steps
 import { stepIdForField } from "@/lib/wizardSteps";
 
-// Pro state
-import { isProActive } from "@/lib/proStore";
+// Icons
+import { Crown } from "lucide-react";
 
 // Types
 import { InvoiceType } from "@/types";
+
+const ProModal = dynamic(
+    () => import("@/app/components/modals/pro/ProModal"),
+    { ssr: false }
+);
 
 type LivePreviewProps = {
     data: InvoiceType;
@@ -68,26 +75,9 @@ function LivePreview({ data, fit = true }: LivePreviewProps) {
      * them.
      */
     const [pendingFocus, setPendingFocus] = useState<string | null>(null);
-    const [hideWatermark, setHideWatermark] = useState(false);
-
-    useEffect(() => {
-        let cancelled = false;
-        const syncPro = () => {
-            void isProActive()
-                .then((active) => {
-                    if (!cancelled) setHideWatermark(active);
-                })
-                .catch(() => {
-                    if (!cancelled) setHideWatermark(false);
-                });
-        };
-        syncPro();
-        window.addEventListener("billmint:pro-updated", syncPro);
-        return () => {
-            cancelled = true;
-            window.removeEventListener("billmint:pro-updated", syncPro);
-        };
-    }, []);
+    const [proModalOpen, setProModalOpen] = useState(false);
+    const { capabilities } = useEntitlement();
+    const hideWatermark = capabilities.remove_watermark;
 
     /*
      * Fit-to-pane, and only inside the shell — below it the preview is a
@@ -135,7 +125,7 @@ function LivePreview({ data, fit = true }: LivePreviewProps) {
     }, [pendingFocus, setFocus]);
 
     return (
-        <>
+        <div className="shell:flex shell:h-full shell:flex-col">
             {/*
              * The label is redundant once the invoice is a sheet of paper on a
              * tinted ground — the shape says what it is. Kept below `shell`,
@@ -145,6 +135,22 @@ function LivePreview({ data, fit = true }: LivePreviewProps) {
                 <Subheading>{_t("actions.livePreview")}:</Subheading>
             </div>
 
+            {!hideWatermark && (
+                <div className="mb-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card/90 px-3 py-1.5 text-xs shadow-sm print:hidden shell:mx-auto shell:w-full shell:max-w-[46rem]">
+                    <span className="text-muted-foreground">
+                        Free Plan watermark active on preview &amp; PDFs
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => setProModalOpen(true)}
+                        className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                    >
+                        <Crown className="h-3.5 w-3.5" />
+                        Remove Watermark
+                    </button>
+                </div>
+            )}
+
             {/*
              * Three nested boxes, each doing one job:
              *   pane      — fills the scroll container, so the hook has a
@@ -153,7 +159,7 @@ function LivePreview({ data, fit = true }: LivePreviewProps) {
              *               keep a scrollbar for space the transform gave back
              *   content   — the sheet itself, scaled from its top edge
              */}
-            <div ref={paneRef} className="shell:h-full">
+            <div ref={paneRef} className="shell:min-h-0 shell:flex-1">
                 <div
                     style={
                         isShell && scaledHeight
@@ -191,7 +197,13 @@ function LivePreview({ data, fit = true }: LivePreviewProps) {
                     </div>
                 </div>
             </div>
-        </>
+
+            <ProModal
+                open={proModalOpen}
+                onOpenChange={setProModalOpen}
+                defaultPlan="founding_lifetime"
+            />
+        </div>
     );
 }
 

@@ -105,7 +105,7 @@ const TemplatePreview = memo(function TemplatePreview({
                     transformOrigin: "top left",
                 }}
             >
-                <DynamicInvoiceTemplate {...previewValues} locale={locale} />
+                <DynamicInvoiceTemplate {...previewValues} locale={locale} hideWatermark />
             </div>
         </div>
     );
