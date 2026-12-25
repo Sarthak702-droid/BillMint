@@ -624,7 +624,16 @@ const TeamInviteAcceptSchema = z.object({
   inviteToken: z.string().trim().min(16, "Enter a valid invite token.").max(256),
 });
 
+const BulkCaPackRequestSchema = z.object({
+  month: z.string().regex(/^\d{4}-\d{2}$/, "Select a valid billing month (YYYY-MM)."),
+  locale: z.string().trim().max(16).optional(),
+  brandKeys: z.array(z.string().trim().min(1).max(200)).max(15).optional(),
+  brandIds: z.array(z.string().uuid()).max(15).optional(),
+  invoices: z.array(StoredInvoiceSchema).max(40).optional(),
+});
+
 export {
+  BulkCaPackRequestSchema,
   formatCalendarSafeDate,
   BrandPaymentInfoSchema,
   BrandProfileCreateSchema,

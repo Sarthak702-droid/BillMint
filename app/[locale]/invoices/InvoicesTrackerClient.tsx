@@ -72,6 +72,7 @@ import {
     ExternalLink,
     FileText,
     IndianRupee,
+    Layers,
     MessageCircle,
     PieChart,
     Plus,
@@ -117,6 +118,10 @@ const AcceptTeamInviteModal = dynamic(
     { ssr: false }
 );
 
+const BulkCaPackModal = dynamic(
+    () => import("@/app/components/modals/agency/BulkCaPackModal"),
+    { ssr: false }
+);
 
 
 type FilterTab = "all" | EffectiveInvoiceStatus;
@@ -315,6 +320,7 @@ export default function InvoicesTrackerClient() {
     const [brandsOpen, setBrandsOpen] = useState(false);
     const [teamOpen, setTeamOpen] = useState(false);
     const [acceptInviteOpen, setAcceptInviteOpen] = useState(false);
+    const [bulkCaPackOpen, setBulkCaPackOpen] = useState(false);
     const [pendingDeleteInvoice, setPendingDeleteInvoice] = useState<string | null>(null);
     const [dayKey, setDayKey] = useState(() => getLocalDayKey());
 
@@ -735,6 +741,25 @@ export default function InvoicesTrackerClient() {
                                 : proActive
                                   ? "Sign in · Recurring"
                                   : "Recurring · Pro"}
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                                if (isAgency && authenticated) {
+                                    setBulkCaPackOpen(true);
+                                } else {
+                                    setProModalOpen(true);
+                                }
+                            }}
+                        >
+                            <Layers className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            {isAgency && authenticated
+                                ? "Bulk CA Pack"
+                                : isAgency
+                                  ? "Sign in · Bulk Pack"
+                                  : "Bulk Pack · Agency"}
                         </Button>
                         <Button
                             type="button"
@@ -1406,6 +1431,15 @@ export default function InvoicesTrackerClient() {
             </AlertDialog>
 
 
+            {bulkCaPackOpen && isAgency && authenticated && boundUserId && (
+                <BulkCaPackModal
+                    key={`bulk-ca-${boundUserId}`}
+                    open={bulkCaPackOpen}
+                    onOpenChange={setBulkCaPackOpen}
+                    invoices={savedInvoices}
+                    expectedUserId={boundUserId}
+                />
+            )}
 
             {acceptInviteOpen && authenticated && boundUserId && (
                 <AcceptTeamInviteModal
