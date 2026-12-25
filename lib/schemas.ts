@@ -293,6 +293,9 @@ const InvoiceDetailsSchema = z.object({
   paidAmount: fieldValidators.nonNegativeNumber.optional(),
   paidAt: fieldValidators.stringOptional,
   savedAtMs: z.number().optional(),
+  recurringScheduleId: z.string().max(120).optional(),
+  clientInvoiceId: z.string().max(128).optional(),
+  syncCollisionKey: z.string().max(160).optional(),
   pdfTemplate: z.number(),
 });
 
@@ -382,6 +385,9 @@ const StoredInvoiceDetailsSchema = z.object({
   paidAmount: z.coerce.number().min(0).optional(),
   paidAt: z.string().max(64).optional(),
   savedAtMs: z.number().optional(),
+  recurringScheduleId: z.string().max(120).optional(),
+  clientInvoiceId: z.string().max(128).optional(),
+  syncCollisionKey: z.string().max(160).optional(),
   pdfTemplate: z.coerce.number().int().min(1).max(50).default(1),
 });
 
@@ -415,6 +421,9 @@ const CloudSyncDeletedInvoiceSchema = z.object({
       message: "Invoice number cannot be blank.",
     }),
   deletedAtMs: z.coerce.number().int().min(0).max(9_999_999_999_999),
+  recurringScheduleId: z.string().max(120).optional(),
+  syncCollisionKey: z.string().max(160).optional(),
+  collisionOnly: z.boolean().optional(),
 });
 
 const CloudSyncPushSchema = z.object({
@@ -443,6 +452,72 @@ const CloudSyncPushSchema = z.object({
     .default(0),
 });
 
+const CalendarDateStringSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, {
+    message: "Date must be in YYYY-MM-DD format.",
+  })
+  .refine((val) => {
+    const [y, m, d] = val.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return (
+      !Number.isNaN(dt.getTime()) &&
+      dt.getUTCFullYear() === y &&
+      dt.getUTCMonth() === m - 1 &&
+      dt.getUTCDate() === d
+    );
+  }, {
+    message: "Invalid calendar date.",
+  });
+
+const RecurringFrequencySchema = z.enum([
+  "weekly",
+  "monthly",
+  "quarterly",
+  "yearly",
+]);
+
+const RecurringStatusSchema = z.enum(["active", "paused", "completed"]);
+
+const RecurringScheduleCreateSchema = z.object({
+  frequency: RecurringFrequencySchema,
+  invoicePrefix: z
+    .string()
+    .trim()
+    .min(1)
+    .max(24)
+    .regex(/^[A-Za-z0-9_-]+$/, {
+      message: "Prefix can contain only letters, numbers, hyphens, and underscores.",
+    })
+    .default("RET"),
+  nextSequence: z.coerce.number().int().min(1).max(999_999).default(1),
+  dueDaysAfterIssue: z.coerce.number().int().min(0).max(365).default(15),
+  nextRunDate: CalendarDateStringSchema,
+  endDate: CalendarDateStringSchema.nullable().optional(),
+  autoEmail: z.boolean().default(false),
+  templateInvoice: StoredInvoiceSchema,
+});
+
+const RecurringScheduleUpdateSchema = z.object({
+  frequency: RecurringFrequencySchema.optional(),
+  invoicePrefix: z
+    .string()
+    .trim()
+    .min(1)
+    .max(24)
+    .regex(/^[A-Za-z0-9_-]+$/, {
+      message: "Prefix can contain only letters, numbers, hyphens, and underscores.",
+    })
+    .optional(),
+  nextSequence: z.coerce.number().int().min(1).max(999_999).optional(),
+  dueDaysAfterIssue: z.coerce.number().int().min(0).max(365).optional(),
+  nextRunDate: CalendarDateStringSchema.optional(),
+  endDate: CalendarDateStringSchema.nullable().optional(),
+  status: z.enum(["active", "paused"]).optional(),
+  autoEmail: z.boolean().optional(),
+  templateInvoice: StoredInvoiceSchema.optional(),
+});
+
 export {
   formatCalendarSafeDate,
   CloudSyncBusinessProfileSchema,
@@ -450,6 +525,10 @@ export {
   CloudSyncPushSchema,
   InvoiceSchema,
   ItemSchema,
+  RecurringFrequencySchema,
+  RecurringScheduleCreateSchema,
+  RecurringScheduleUpdateSchema,
+  RecurringStatusSchema,
   StoredInvoiceSchema,
 };
 

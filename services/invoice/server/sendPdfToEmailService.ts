@@ -15,6 +15,14 @@ import { fileToBuffer, isValidEmail } from "@/lib/helpers";
 // Rate limiting
 import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
 
+// Schemas & Types
+import { StoredInvoiceSchema } from "@/lib/schemas";
+import type { InvoiceType } from "@/types";
+import {
+    PdfRenderTimeoutError,
+    renderPdfBatch,
+} from "@/services/invoice/server/generatePdfService";
+
 // Variables
 import { NODEMAILER_EMAIL, NODEMAILER_PW } from "@/lib/variables";
 
@@ -144,8 +152,8 @@ export async function sendPdfToEmailService(
     }
 
     // Get email html content
-    const emailHTML = render(
-        SendPdfEmail({ invoiceNumber: safeInvoiceNumber })
+    const emailHTML = await Promise.resolve(
+        render(SendPdfEmail({ invoiceNumber: safeInvoiceNumber }))
     );
 
     try {
@@ -170,5 +178,108 @@ export async function sendPdfToEmailService(
     } catch (error) {
         console.error("Error sending email", error);
         return false;
+    }
+}
+
+export async function sendInvoiceEmailFromServer(
+    invoice: InvoiceType,
+    recipientEmail: string,
+    options?: { deadlineMs?: number }
+): Promise<{ sent: boolean; deferred?: boolean; skippedReason?: string; error?: string }> {
+    if (!isEmailConfigured()) {
+        return { sent: false, skippedReason: "not_configured" };
+    }
+
+    const trimmedEmail = recipientEmail.trim();
+    if (!trimmedEmail || !isValidEmail(trimmedEmail)) {
+        return { sent: false, skippedReason: "invalid_email" };
+    }
+
+    const parsed = StoredInvoiceSchema.safeParse(invoice);
+    if (!parsed.success) {
+        return { sent: false, error: "Invalid invoice payload for email." };
+    }
+
+    const rawNumber = parsed.data.details.invoiceNumber || "INV";
+    const safeInvoiceNumber = rawNumber
+        .slice(0, MAX_INVOICE_NUMBER_LENGTH)
+        .replace(/[\r\n"\\/\x00-\x1F]+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "")
+        .trim();
+
+    if (!safeInvoiceNumber) {
+        return { sent: false, error: "Missing valid invoice number." };
+    }
+
+    const hardDeadlineMs = options?.deadlineMs ?? Date.now() + 25_000;
+    const pdfRemainingMs = Math.max(0, Math.min(25_000, hardDeadlineMs - Date.now()));
+    if (pdfRemainingMs < 1_000) {
+        return { sent: false, deferred: true, error: "Email delivery deadline exceeded before PDF render." };
+    }
+
+    let deadlineTransport: nodemailer.Transporter | null = null;
+    try {
+        const { pdfs } = await renderPdfBatch(
+            [
+                {
+                    body: parsed.data as unknown as InvoiceType,
+                    locale: "en",
+                    hideWatermark: true,
+                },
+            ],
+            { deadlineMs: Date.now() + pdfRemainingMs }
+        );
+        const pdfBytes = pdfs[0];
+        if (!pdfBytes || pdfBytes.length === 0) {
+            return { sent: false, error: "Generated PDF buffer was empty." };
+        }
+
+        const emailHTML = await Promise.resolve(
+            render(SendPdfEmail({ invoiceNumber: safeInvoiceNumber }))
+        );
+
+        const smtpRemainingMs = hardDeadlineMs - Date.now();
+        if (smtpRemainingMs < 1_000) {
+            return { sent: false, deferred: true, error: "Email delivery deadline exceeded before SMTP send." };
+        }
+        const socketTimeoutMs = Math.min(15_000, Math.max(1_000, smtpRemainingMs));
+        deadlineTransport = nodemailer.createTransport({
+            service: "gmail",
+            auth: {
+                user: NODEMAILER_EMAIL,
+                pass: NODEMAILER_PW,
+            },
+            connectionTimeout: socketTimeoutMs,
+            greetingTimeout: socketTimeoutMs,
+            socketTimeout: socketTimeoutMs,
+        });
+
+        await deadlineTransport.sendMail({
+            from: `"BillMint" <${NODEMAILER_EMAIL}>`,
+            to: trimmedEmail,
+            subject: `BillMint Invoice Ready: #${safeInvoiceNumber}`,
+            html: emailHTML,
+            attachments: [
+                {
+                    filename: `BillMint-Invoice-${safeInvoiceNumber}.pdf`,
+                    content: Buffer.from(pdfBytes),
+                    contentType: "application/pdf",
+                },
+            ],
+        });
+        return { sent: true };
+    } catch (error) {
+        if (error instanceof PdfRenderTimeoutError) {
+            return {
+                sent: false,
+                deferred: true,
+                error: "Email delivery deadline exceeded during PDF render.",
+            };
+        }
+        console.error("[billmint:recurring-email] failed:", error);
+        return { sent: false, error: "Email dispatch failed." };
+    } finally {
+        deadlineTransport?.close();
     }
 }

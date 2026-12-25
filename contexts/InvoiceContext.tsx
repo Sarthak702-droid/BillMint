@@ -56,6 +56,7 @@ import {
 } from "@/lib/cloudSync";
 import {
   clearDeletedInvoiceTombstone,
+  type CloudRemappedInvoice,
   CLOUD_SYNCED_EVENT,
   LOCAL_DATA_UPDATED_EVENT,
   readCloudSyncMeta,
@@ -66,6 +67,13 @@ import {
 import { ExportTypes, InvoiceType } from "@/types";
 
 const SAVED_INVOICES_KEY = "savedInvoices";
+
+function createClientInvoiceId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `inv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 const sanitizeFilenamePart = (value?: string): string => {
   if (!value) return "";
@@ -118,6 +126,10 @@ const defaultInvoiceContext = {
   ): Promise<{ ok: boolean; status?: PaymentStatus; error?: string }> => ({
     ok: false,
   }),
+  upsertSavedInvoiceFromServer: async (
+    _invoice: InvoiceType,
+    _expectedUserId?: string | null
+  ): Promise<{ ok: boolean; error?: string }> => ({ ok: false }),
   loadInvoiceIntoForm: (_invoice: InvoiceType) => {},
   sendPdfToMail: (_email: string): Promise<void> => Promise.resolve(),
   exportInvoiceAs: (_exportAs: ExportTypes) => {},
@@ -183,20 +195,27 @@ export const InvoiceContextProvider = ({
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const autoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savedInvoicesMutationSeqRef = useRef(0);
 
   const reloadSavedInvoices = useCallback(async () => {
+    const seq = ++savedInvoicesMutationSeqRef.current;
     const saved = await readSecure<InvoiceType[]>(SAVED_INVOICES_KEY);
-    setSavedInvoices(Array.isArray(saved) ? saved : []);
-    setSavedInvoicesLoaded(true);
+    if (seq === savedInvoicesMutationSeqRef.current) {
+      setSavedInvoices(Array.isArray(saved) ? saved : []);
+      setSavedInvoicesLoaded(true);
+    }
   }, []);
 
   useEffect(() => {
     let active = true;
+    const seq = savedInvoicesMutationSeqRef.current;
     readSecure<InvoiceType[]>(SAVED_INVOICES_KEY).then((saved) => {
-      if (active) {
+      if (!active) return;
+      if (seq === savedInvoicesMutationSeqRef.current) {
+        savedInvoicesMutationSeqRef.current += 1;
         setSavedInvoices(Array.isArray(saved) ? saved : []);
-        setSavedInvoicesLoaded(true);
       }
+      setSavedInvoicesLoaded(true);
     });
     void readCloudSyncMeta()
       .then((meta) => {
@@ -206,8 +225,46 @@ export const InvoiceContextProvider = ({
       })
       .catch(() => {});
 
-    const onCloudSynced = () => {
-      if (active) void reloadSavedInvoices();
+    const onCloudSynced = (evt: Event) => {
+      if (!active) return;
+      const customEvt = evt as CustomEvent<{
+        remappedInvoices?: CloudRemappedInvoice[];
+      }>;
+      const remaps = Array.isArray(customEvt.detail?.remappedInvoices)
+        ? customEvt.detail.remappedInvoices
+        : [];
+      if (remaps.length > 0 && getValues && setValue) {
+        const draft = getValues();
+        const draftNum = draft?.details?.invoiceNumber?.trim() ?? "";
+        const draftRecId = draft?.details?.recurringScheduleId?.trim() ?? "";
+        const draftClientId = draft?.details?.clientInvoiceId?.trim() ?? "";
+        if (draftNum && !draftRecId) {
+          const match = remaps.find(
+            (r) =>
+              r.fromNumber === draftNum &&
+              (!draftClientId || draftClientId === r.clientInvoiceId)
+          );
+          if (match) {
+            setValue("details.invoiceNumber", match.toNumber, {
+              shouldDirty: false,
+            });
+            setValue("details.clientInvoiceId", match.clientInvoiceId, {
+              shouldDirty: false,
+            });
+            if (match.syncCollisionKey) {
+              setValue("details.syncCollisionKey", match.syncCollisionKey, {
+                shouldDirty: false,
+              });
+            }
+            pdfEpochRef.current += 1;
+            generateAbortRef.current?.abort();
+            generateAbortRef.current = null;
+            setInvoicePdfLoading(false);
+            setInvoicePdf(new Blob());
+          }
+        }
+      }
+      void reloadSavedInvoices();
     };
     window.addEventListener(CLOUD_SYNCED_EVENT, onCloudSynced);
 
@@ -215,7 +272,7 @@ export const InvoiceContextProvider = ({
       active = false;
       window.removeEventListener(CLOUD_SYNCED_EVENT, onCloudSynced);
     };
-  }, [reloadSavedInvoices]);
+  }, [reloadSavedInvoices, getValues, setValue]);
 
   const syncNow = useCallback(async (): Promise<CloudSyncResult> => {
     const expectedUser = boundUserId ?? null;
@@ -232,16 +289,51 @@ export const InvoiceContextProvider = ({
       return { ok: false, status: 409, error: "Account changed during sync." };
     }
     if (result.ok) {
+      savedInvoicesMutationSeqRef.current += 1;
       setSavedInvoices(result.invoices);
       setLastSyncedAt(result.syncedAt);
       setCloudSyncStatus("synced");
       setCloudSyncError(null);
+      const remaps = Array.isArray(result.remappedInvoices)
+        ? result.remappedInvoices
+        : [];
+      if (remaps.length > 0 && getValues && setValue) {
+        const draft = getValues();
+        const draftNum = draft?.details?.invoiceNumber?.trim() ?? "";
+        const draftRecId = draft?.details?.recurringScheduleId?.trim() ?? "";
+        const draftClientId = draft?.details?.clientInvoiceId?.trim() ?? "";
+        if (draftNum && !draftRecId) {
+          const match = remaps.find(
+            (r) =>
+              r.fromNumber === draftNum &&
+              (!draftClientId || draftClientId === r.clientInvoiceId)
+          );
+          if (match) {
+            setValue("details.invoiceNumber", match.toNumber, {
+              shouldDirty: false,
+            });
+            setValue("details.clientInvoiceId", match.clientInvoiceId, {
+              shouldDirty: false,
+            });
+            if (match.syncCollisionKey) {
+              setValue("details.syncCollisionKey", match.syncCollisionKey, {
+                shouldDirty: false,
+              });
+            }
+            pdfEpochRef.current += 1;
+            generateAbortRef.current?.abort();
+            generateAbortRef.current = null;
+            setInvoicePdfLoading(false);
+            setInvoicePdf(new Blob());
+          }
+        }
+      }
     } else {
       setCloudSyncStatus("error");
       setCloudSyncError(result.error);
     }
     return result;
-  }, [canCloudSync, authenticated, boundUserId]);
+  }, [canCloudSync, authenticated, boundUserId, getValues, setValue]);
 
   const scheduleCloudSync = useCallback(() => {
     if (!canCloudSync) return;
@@ -545,6 +637,10 @@ export const InvoiceContextProvider = ({
     let reconciledStatus: PaymentStatus = "unpaid";
     let reconciledPaidAmount = 0;
     let reconciledPaidAt = "";
+    let reconciledClientInvoiceId = "";
+    let reconciledSyncCollisionKey = "";
+    let reconciledRecurringScheduleId = "";
+    let reconciledInvoiceNumber = "";
 
     const outcome = await updateSecure<InvoiceType[]>(
       SAVED_INVOICES_KEY,
@@ -558,14 +654,65 @@ export const InvoiceContextProvider = ({
         const nextInvoices = Array.isArray(current) ? [...current] : [];
         const formValues: InvoiceType = JSON.parse(JSON.stringify(captured));
 
-        const existingInvoiceIndex = nextInvoices.findIndex(
+        const incomingClientId =
+          formValues.details.clientInvoiceId?.trim() ?? "";
+        const incomingRecId =
+          formValues.details.recurringScheduleId?.trim() ?? "";
+
+        let existingInvoiceIndex = nextInvoices.findIndex(
           (invoice: InvoiceType) =>
             invoice.details.invoiceNumber === formValues.details.invoiceNumber
         );
 
         if (existingInvoiceIndex !== -1) {
+          const candidate = nextInvoices[existingInvoiceIndex];
+          const candClientId = candidate.details.clientInvoiceId?.trim() ?? "";
+          const candRecId = candidate.details.recurringScheduleId?.trim() ?? "";
+          const recurringMismatch = candRecId !== incomingRecId;
+          const clientMismatch =
+            Boolean(incomingClientId) &&
+            Boolean(candClientId) &&
+            incomingClientId !== candClientId;
+
+          if (recurringMismatch || clientMismatch) {
+            const relocatedIdx = incomingClientId
+              ? nextInvoices.findIndex(
+                  (inv: InvoiceType) =>
+                    (inv.details.clientInvoiceId?.trim() ?? "") ===
+                      incomingClientId &&
+                    (inv.details.recurringScheduleId?.trim() ?? "") ===
+                      incomingRecId
+                )
+              : -1;
+            if (relocatedIdx !== -1) {
+              existingInvoiceIndex = relocatedIdx;
+              const relocatedNum =
+                nextInvoices[relocatedIdx].details.invoiceNumber;
+              formValues.details.invoiceNumber = relocatedNum;
+              reconciledInvoiceNumber = relocatedNum;
+            } else {
+              return {
+                ok: false,
+                error:
+                  "This invoice number now belongs to another invoice. Refresh or choose a different invoice number before saving.",
+              };
+            }
+          }
+        }
+
+        if (existingInvoiceIndex !== -1) {
           wasExisting = true;
           const prev = nextInvoices[existingInvoiceIndex];
+          formValues.details.clientInvoiceId =
+            prev.details.clientInvoiceId?.trim() ||
+            formValues.details.clientInvoiceId?.trim() ||
+            createClientInvoiceId();
+          const prevCollisionKey = prev.details.syncCollisionKey?.trim();
+          if (prevCollisionKey) {
+            formValues.details.syncCollisionKey = prevCollisionKey;
+          } else {
+            delete formValues.details.syncCollisionKey;
+          }
           const prevStatus =
             prev.details.paymentStatus ??
             formValues.details.paymentStatus ??
@@ -643,6 +790,19 @@ export const InvoiceContextProvider = ({
           nextInvoices[existingInvoiceIndex] = formValues;
         } else {
           wasExisting = false;
+          const existingCid = formValues.details.clientInvoiceId?.trim();
+          const cidInUse =
+            Boolean(existingCid) &&
+            nextInvoices.some(
+              (inv) => inv.details?.clientInvoiceId?.trim() === existingCid
+            );
+          const assignedNewIdentity = !existingCid || cidInUse;
+          formValues.details.clientInvoiceId = assignedNewIdentity
+            ? createClientInvoiceId()
+            : existingCid;
+          if (assignedNewIdentity) {
+            delete formValues.details.syncCollisionKey;
+          }
           formValues.details.paymentStatus =
             formValues.details.paymentStatus ?? "unpaid";
           formValues.details.paidAmount = formValues.details.paidAmount ?? 0;
@@ -653,6 +813,12 @@ export const InvoiceContextProvider = ({
         reconciledStatus = formValues.details.paymentStatus ?? "unpaid";
         reconciledPaidAmount = formValues.details.paidAmount ?? 0;
         reconciledPaidAt = formValues.details.paidAt ?? "";
+        reconciledClientInvoiceId =
+          formValues.details.clientInvoiceId?.trim() ?? "";
+        reconciledSyncCollisionKey =
+          formValues.details.syncCollisionKey?.trim() ?? "";
+        reconciledRecurringScheduleId =
+          formValues.details.recurringScheduleId?.trim() ?? "";
 
         return { ok: true, value: nextInvoices };
       }
@@ -662,16 +828,22 @@ export const InvoiceContextProvider = ({
       return { ok: false, error: outcome.error };
     }
 
+    savedInvoicesMutationSeqRef.current += 1;
     setSavedInvoices(outcome.value);
     notifyLocalCloudMutation();
-    void clearDeletedInvoiceTombstone(captured.details.invoiceNumber)
+    void clearDeletedInvoiceTombstone(reconciledInvoiceNumber || captured.details.invoiceNumber, {
+      recurringScheduleId: reconciledRecurringScheduleId || undefined,
+      syncCollisionKey:
+        reconciledSyncCollisionKey ||
+        (reconciledClientInvoiceId ? `cid:${reconciledClientInvoiceId}` : undefined),
+    })
       .catch(() => {})
       .finally(() => {
         scheduleCloudSync();
       });
 
-    // Sync reconciled payment fields back into the still-matching form
-    // without clobbering unrelated edits made while persistence was pending.
+    // Sync reconciled payment & identity fields back into the still-matching
+    // form without clobbering unrelated edits made while persistence was pending.
     if (
       getValues()?.details?.invoiceNumber === captured.details.invoiceNumber
     ) {
@@ -682,6 +854,29 @@ export const InvoiceContextProvider = ({
         shouldDirty: false,
       });
       setValue("details.paidAt", reconciledPaidAt, { shouldDirty: false });
+      if (reconciledClientInvoiceId) {
+        setValue("details.clientInvoiceId", reconciledClientInvoiceId, {
+          shouldDirty: false,
+        });
+      }
+      setValue(
+        "details.syncCollisionKey",
+        reconciledSyncCollisionKey || undefined,
+        { shouldDirty: false }
+      );
+      if (
+        reconciledInvoiceNumber &&
+        reconciledInvoiceNumber !== captured.details.invoiceNumber
+      ) {
+        setValue("details.invoiceNumber", reconciledInvoiceNumber, {
+          shouldDirty: false,
+        });
+        pdfEpochRef.current += 1;
+        generateAbortRef.current?.abort();
+        generateAbortRef.current = null;
+        setInvoicePdfLoading(false);
+        setInvoicePdf(new Blob());
+      }
     }
 
     if (wasExisting) {
@@ -698,6 +893,8 @@ export const InvoiceContextProvider = ({
     ): Promise<{ ok: boolean; error?: string }> => {
       let deletedInvoiceNumber = "";
       let deletedSavedAtMs = 0;
+      let deletedRecurringScheduleId = "";
+      let deletedCollisionKey = "";
       const outcome = await updateSecure<InvoiceType[]>(
         SAVED_INVOICES_KEY,
         (current, exists) => {
@@ -722,10 +919,17 @@ export const InvoiceContextProvider = ({
             };
           }
 
-          deletedInvoiceNumber =
-            baseList[targetIndex]?.details?.invoiceNumber ?? "";
-          deletedSavedAtMs =
-            Number(baseList[targetIndex]?.details?.savedAtMs ?? 0) || 0;
+          const targetInv = baseList[targetIndex];
+          deletedInvoiceNumber = targetInv?.details?.invoiceNumber ?? "";
+          deletedSavedAtMs = Number(targetInv?.details?.savedAtMs ?? 0) || 0;
+          deletedRecurringScheduleId =
+            targetInv?.details?.recurringScheduleId ?? "";
+          const targetClientId =
+            targetInv?.details?.clientInvoiceId?.trim() ?? "";
+          const targetSyncKey =
+            targetInv?.details?.syncCollisionKey?.trim() ?? "";
+          deletedCollisionKey =
+            targetSyncKey || (targetClientId ? `cid:${targetClientId}` : "");
           baseList.splice(targetIndex, 1);
           return { ok: true, value: baseList };
         }
@@ -735,12 +939,15 @@ export const InvoiceContextProvider = ({
         return { ok: false, error: outcome.error };
       }
 
+      savedInvoicesMutationSeqRef.current += 1;
       setSavedInvoices(outcome.value);
       notifyLocalCloudMutation();
       if (deletedInvoiceNumber) {
         await recordDeletedInvoiceTombstone(
           deletedInvoiceNumber,
-          Math.max(Date.now(), deletedSavedAtMs)
+          Math.max(Date.now(), deletedSavedAtMs),
+          deletedRecurringScheduleId || undefined,
+          deletedCollisionKey || undefined
         ).catch(() => {});
       }
       scheduleCloudSync();
@@ -849,6 +1056,7 @@ export const InvoiceContextProvider = ({
         return { ok: false, error: outcome.error };
       }
 
+      savedInvoicesMutationSeqRef.current += 1;
       setSavedInvoices(outcome.value);
       notifyLocalCloudMutation();
       scheduleCloudSync();
@@ -875,6 +1083,301 @@ export const InvoiceContextProvider = ({
       const actualStatus =
         (updatedTarget as InvoiceType | null)?.details.paymentStatus ?? status;
       return { ok: true, status: actualStatus };
+    },
+    [getValues, setValue, scheduleCloudSync]
+  );
+
+  const upsertSavedInvoiceFromServer = useCallback(
+    async (
+      invoice: InvoiceType,
+      expectedUserId?: string | null
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const cloned: InvoiceType = JSON.parse(JSON.stringify(invoice));
+      const num = cloned.details?.invoiceNumber;
+      if (!num || !num.trim()) {
+        return { ok: false, error: "Generated invoice is missing an invoice number." };
+      }
+
+      const targetUserId =
+        expectedUserId !== undefined ? expectedUserId : activeSyncUserRef.current;
+      const initialProState = await readProState().catch(() => null);
+      const currentActiveUser =
+        activeSyncUserRef.current ?? initialProState?.boundUserId ?? null;
+
+      if (
+        !targetUserId ||
+        currentActiveUser !== targetUserId ||
+        (initialProState?.boundUserId &&
+          initialProState.boundUserId !== targetUserId)
+      ) {
+        return {
+          ok: false,
+          error: "Signed-in account changed before invoice could be saved locally.",
+        };
+      }
+
+      let wasExisting = false;
+      let previousEntry: InvoiceType | null = null;
+      let preservedCollisionNumber: string | null = null;
+      let preservedClientId: string | null = null;
+      let preservedCollisionKey: string | null = null;
+      let preservedSavedAtMs = 0;
+      let committedInvoiceNumber = num;
+      const outcome = await updateSecure<InvoiceType[]>(
+        SAVED_INVOICES_KEY,
+        (current, exists) => {
+          if (activeSyncUserRef.current !== targetUserId) {
+            return {
+              ok: false,
+              error: "Signed-in account changed before invoice could be saved locally.",
+            };
+          }
+          if (exists && !Array.isArray(current)) {
+            return {
+              ok: false,
+              error: "Saved invoices storage format is invalid.",
+            };
+          }
+          const next = Array.isArray(current) ? [...current] : [];
+          const incomingRecIdForLookup =
+            cloned.details?.recurringScheduleId?.trim() ?? "";
+          let idx = next.findIndex(
+            (inv) => inv.details.invoiceNumber === num
+          );
+          if (incomingRecIdForLookup) {
+            const exactIdentityIdx = next.findIndex((inv) => {
+              const recId = inv.details?.recurringScheduleId?.trim() ?? "";
+              if (recId !== incomingRecIdForLookup) return false;
+              const invNum = inv.details?.invoiceNumber ?? "";
+              return (
+                invNum === num ||
+                invNum.startsWith(`${num.slice(0, 100)}-SYNC-`)
+              );
+            });
+            if (exactIdentityIdx !== -1) {
+              idx = exactIdentityIdx;
+            }
+          }
+          if (idx === -1) {
+            wasExisting = false;
+            previousEntry = null;
+            preservedCollisionNumber = null;
+            preservedClientId = null;
+            preservedCollisionKey = null;
+            preservedSavedAtMs = 0;
+            committedInvoiceNumber = num;
+            next.unshift(cloned);
+          } else {
+            const existing = next[idx];
+            const existingTs = Number(existing.details?.savedAtMs ?? 0) || 0;
+            const incomingTs = Number(cloned.details?.savedAtMs ?? 0) || 0;
+            const existingRecId =
+              existing.details?.recurringScheduleId?.trim() ?? "";
+            const incomingRecId =
+              cloned.details?.recurringScheduleId?.trim() ?? "";
+            wasExisting = true;
+            previousEntry = existing;
+            if (!existingRecId && incomingRecId) {
+              // Preserve unsynced manual invoice under a collision-safe -SYNC-N
+              // number with immutable syncCollisionKey instead of overwriting it.
+              const clientId =
+                existing.details?.clientInvoiceId?.trim() ||
+                createClientInvoiceId();
+              const collisionKey =
+                existing.details?.syncCollisionKey?.trim() || `cid:${clientId}`;
+              const usedNumbers = new Set(
+                next.map((inv) => inv.details?.invoiceNumber).filter(Boolean)
+              );
+              let suffix = 1;
+              let remappedNum = `${num.slice(0, 100)}-SYNC-${suffix}`;
+              while (usedNumbers.has(remappedNum)) {
+                suffix += 1;
+                remappedNum = `${num.slice(0, 100)}-SYNC-${suffix}`;
+              }
+              preservedCollisionNumber = remappedNum;
+              preservedClientId = clientId;
+              preservedCollisionKey = collisionKey;
+              preservedSavedAtMs = existingTs;
+              committedInvoiceNumber = num;
+              next[idx] = cloned;
+              next.push({
+                ...existing,
+                details: {
+                  ...existing.details,
+                  invoiceNumber: remappedNum,
+                  clientInvoiceId: clientId,
+                  syncCollisionKey: collisionKey,
+                },
+              });
+            } else if (
+              existingRecId &&
+              incomingRecId &&
+              existingRecId !== incomingRecId
+            ) {
+              // Defense in depth: never let two different recurring schedules
+              // silently overwrite each other on the same invoice number.
+              const usedNumbers = new Set(
+                next.map((inv) => inv.details?.invoiceNumber).filter(Boolean)
+              );
+              let suffix = 1;
+              let remappedNum = `${num.slice(0, 100)}-SYNC-${suffix}`;
+              while (usedNumbers.has(remappedNum)) {
+                suffix += 1;
+                remappedNum = `${num.slice(0, 100)}-SYNC-${suffix}`;
+              }
+              preservedCollisionNumber = remappedNum;
+              preservedClientId =
+                existing.details?.clientInvoiceId?.trim() || null;
+              preservedCollisionKey =
+                existing.details?.syncCollisionKey?.trim() || null;
+              preservedSavedAtMs = existingTs;
+              committedInvoiceNumber = num;
+              next[idx] = cloned;
+              next.push({
+                ...existing,
+                details: {
+                  ...existing.details,
+                  invoiceNumber: remappedNum,
+                },
+              });
+            } else {
+              preservedCollisionNumber = null;
+              preservedClientId = null;
+              preservedCollisionKey = null;
+              preservedSavedAtMs = 0;
+              const sameOrLocalVersion =
+                !existingRecId || existingRecId === incomingRecId;
+              if (!(sameOrLocalVersion && existingTs >= incomingTs)) {
+                const preservedNum =
+                  existingRecId &&
+                  existingRecId === incomingRecId &&
+                  existing.details?.invoiceNumber &&
+                  existing.details.invoiceNumber !== num
+                    ? existing.details.invoiceNumber
+                    : cloned.details.invoiceNumber;
+                committedInvoiceNumber = preservedNum;
+                next[idx] =
+                  preservedNum === cloned.details.invoiceNumber
+                    ? cloned
+                    : {
+                        ...cloned,
+                        details: {
+                          ...cloned.details,
+                          invoiceNumber: preservedNum,
+                        },
+                      };
+              }
+            }
+          }
+          return { ok: true, value: next };
+        }
+      );
+
+      if (!outcome.ok) {
+        return { ok: false, error: outcome.error };
+      }
+
+      const seqAtCommit = ++savedInvoicesMutationSeqRef.current;
+      let postProReadFailed = false;
+      const postProState = await readProState().catch(() => {
+        postProReadFailed = true;
+        return null;
+      });
+      if (
+        activeSyncUserRef.current !== targetUserId ||
+        (!postProReadFailed && postProState?.boundUserId !== targetUserId)
+      ) {
+        await updateSecure<InvoiceType[]>(
+          SAVED_INVOICES_KEY,
+          (current, exists) => {
+            if (exists && !Array.isArray(current)) {
+              return { ok: false, error: "Invalid storage format." };
+            }
+            const next = Array.isArray(current) ? [...current] : [];
+            const idx = next.findIndex(
+              (inv) =>
+                inv.details?.invoiceNumber === committedInvoiceNumber &&
+                (Number(inv.details?.savedAtMs ?? 0) || 0) ===
+                  (Number(cloned.details?.savedAtMs ?? 0) || 0) &&
+                (inv.details?.recurringScheduleId?.trim() ?? "") ===
+                  (cloned.details?.recurringScheduleId?.trim() ?? "")
+            );
+            if (preservedCollisionNumber) {
+              const pIdx = next.findIndex(
+                (inv) =>
+                  inv.details?.invoiceNumber === preservedCollisionNumber &&
+                  (inv.details?.clientInvoiceId?.trim() ?? "") ===
+                    (preservedClientId ?? "") &&
+                  (Number(inv.details?.savedAtMs ?? 0) || 0) ===
+                    preservedSavedAtMs
+              );
+              // Only roll back the collision pair when both committed entries are untouched.
+              if (idx !== -1 && pIdx !== -1 && wasExisting && previousEntry) {
+                next[idx] = previousEntry;
+                next.splice(pIdx, 1);
+              }
+            } else if (idx !== -1) {
+              if (wasExisting && previousEntry) {
+                next[idx] = previousEntry;
+              } else {
+                next.splice(idx, 1);
+              }
+            }
+            return { ok: true, value: next };
+          }
+        ).catch(() => {});
+        return {
+          ok: false,
+          error: "Signed-in account changed before invoice could be saved locally.",
+        };
+      }
+
+      if (seqAtCommit === savedInvoicesMutationSeqRef.current) {
+        setSavedInvoices(outcome.value);
+      }
+      if (preservedCollisionNumber && preservedClientId && getValues && setValue) {
+        const draft = getValues();
+        const draftNum = draft?.details?.invoiceNumber?.trim() ?? "";
+        const draftRecId = draft?.details?.recurringScheduleId?.trim() ?? "";
+        const draftClientId = draft?.details?.clientInvoiceId?.trim() ?? "";
+        if (
+          draftNum === num &&
+          !draftRecId &&
+          (!draftClientId || draftClientId === preservedClientId)
+        ) {
+          setValue("details.invoiceNumber", preservedCollisionNumber, {
+            shouldDirty: false,
+          });
+          setValue("details.clientInvoiceId", preservedClientId, {
+            shouldDirty: false,
+          });
+          if (preservedCollisionKey) {
+            setValue("details.syncCollisionKey", preservedCollisionKey, {
+              shouldDirty: false,
+            });
+          }
+          pdfEpochRef.current += 1;
+          generateAbortRef.current?.abort();
+          generateAbortRef.current = null;
+          setInvoicePdfLoading(false);
+          setInvoicePdf(new Blob());
+        }
+      }
+      if (preservedCollisionNumber) {
+        notifyLocalCloudMutation();
+        scheduleCloudSync();
+      }
+      if (seqAtCommit === savedInvoicesMutationSeqRef.current) {
+        const clonedClientId = cloned.details?.clientInvoiceId?.trim() ?? "";
+        const clonedColKey = cloned.details?.syncCollisionKey?.trim() ?? "";
+        void clearDeletedInvoiceTombstone(num, {
+          recurringScheduleId:
+            cloned.details?.recurringScheduleId?.trim() || undefined,
+          syncCollisionKey:
+            clonedColKey || (clonedClientId ? `cid:${clonedClientId}` : undefined),
+        }).catch(() => {});
+      }
+      return { ok: true };
     },
     [getValues, setValue, scheduleCloudSync]
   );
@@ -1002,6 +1505,7 @@ export const InvoiceContextProvider = ({
         saveInvoice,
         deleteInvoice,
         updateInvoiceStatus,
+        upsertSavedInvoiceFromServer,
         loadInvoiceIntoForm,
         sendPdfToMail,
         exportInvoiceAs,

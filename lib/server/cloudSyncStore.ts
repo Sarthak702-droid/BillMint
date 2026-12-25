@@ -11,6 +11,9 @@ export type CloudSyncPushPayload = z.infer<typeof CloudSyncPushSchema>;
 export type CloudDeletedInvoice = {
     invoiceNumber: string;
     deletedAtMs: number;
+    recurringScheduleId?: string;
+    syncCollisionKey?: string;
+    collisionOnly?: boolean;
 };
 
 export type CloudSyncSnapshot = {
@@ -41,6 +44,13 @@ type CloudInvoiceRow = {
     payment_status: string;
     paid_amount: number | string;
     client_updated_at_ms: number | string;
+    deleted_at: string | null;
+};
+
+type CloudCollisionTombstoneRow = {
+    collision_key: string;
+    invoice_number: string;
+    deleted_at_ms: number | string;
     deleted_at: string | null;
 };
 
@@ -143,6 +153,53 @@ async function fetchAllCloudInvoiceRows(
     return { ok: true, rows };
 }
 
+async function fetchAllCollisionTombstones(
+    supabase: NonNullable<ReturnType<typeof getSupabaseAdmin>>,
+    userId: string
+): Promise<
+    | { ok: true; rows: CloudCollisionTombstoneRow[] }
+    | { ok: false; error: string }
+> {
+    const rows: CloudCollisionTombstoneRow[] = [];
+    let lastKey: string | null = null;
+    for (;;) {
+        let query = supabase
+            .from("cloud_collision_tombstones")
+            .select("collision_key, invoice_number, deleted_at_ms, deleted_at")
+            .eq("user_id", userId)
+            .order("collision_key", { ascending: true })
+            .limit(INVOICES_PAGE_SIZE);
+
+        if (lastKey !== null) {
+            query = query.gt("collision_key", lastKey);
+        }
+
+        const { data, error } = await query;
+        if (error) {
+            if (
+                error.code === "42P01" ||
+                error.code === "PGRST205" ||
+                error.code === "PGRST204"
+            ) {
+                return { ok: true, rows: [] };
+            }
+            console.error(
+                "[billmint:cloud-sync] pull collision tombstones error:",
+                error.message
+            );
+            return { ok: false, error: "Could not load synced tombstones." };
+        }
+
+        const batch = (data ?? []) as CloudCollisionTombstoneRow[];
+        rows.push(...batch);
+        if (batch.length < INVOICES_PAGE_SIZE) break;
+        lastKey = batch[batch.length - 1]?.collision_key ?? null;
+        if (!lastKey) break;
+    }
+
+    return { ok: true, rows };
+}
+
 export async function pullCloudSyncSnapshot(
     userId: string
 ): Promise<CloudSyncStoreResult> {
@@ -155,8 +212,9 @@ export async function pullCloudSyncSnapshot(
         };
     }
 
-    const [invRes, snapRes] = await Promise.all([
+    const [invRes, colRes, snapRes] = await Promise.all([
         fetchAllCloudInvoiceRows(supabase, userId),
+        fetchAllCollisionTombstones(supabase, userId),
         supabase
             .from("cloud_sync_snapshots")
             .select(
@@ -168,6 +226,9 @@ export async function pullCloudSyncSnapshot(
 
     if (!invRes.ok) {
         return invRes;
+    }
+    if (!colRes.ok) {
+        return colRes;
     }
 
     if (snapRes.error) {
@@ -188,12 +249,24 @@ export async function pullCloudSyncSnapshot(
     for (const row of invRes.rows) {
         const updatedMs = toSafeMs(row.client_updated_at_ms);
         if (row.deleted_at) {
+            const delDetails =
+                row.invoice_data && typeof row.invoice_data === "object"
+                    ? (row.invoice_data as InvoiceType).details
+                    : undefined;
+            const delRecurringId = delDetails?.recurringScheduleId;
+            const delCollisionKey = delDetails?.syncCollisionKey;
             deletedInvoices.push({
                 invoiceNumber: row.invoice_number,
                 deletedAtMs:
                     updatedMs > 0
                         ? updatedMs
                         : new Date(row.deleted_at).getTime() || 0,
+                ...(typeof delRecurringId === "string" && delRecurringId.trim()
+                    ? { recurringScheduleId: delRecurringId.trim() }
+                    : {}),
+                ...(typeof delCollisionKey === "string" && delCollisionKey.trim()
+                    ? { syncCollisionKey: delCollisionKey.trim() }
+                    : {}),
             });
             continue;
         }
@@ -205,6 +278,37 @@ export async function pullCloudSyncSnapshot(
             }
             invoices.push(inv);
         }
+    }
+
+    for (const ct of colRes.rows) {
+        const collisionKey = ct.collision_key?.trim();
+        if (!collisionKey) continue;
+        const deletedAtMs =
+            toSafeMs(ct.deleted_at_ms) ||
+            (ct.deleted_at ? new Date(ct.deleted_at).getTime() || 0 : 0);
+        if (deletedAtMs <= 0) continue;
+        if (collisionKey.startsWith("rec:")) {
+            const rest = collisionKey.slice(4);
+            const sepIdx = rest.indexOf(":");
+            if (sepIdx > 0) {
+                const recId = rest.slice(0, sepIdx).trim();
+                const invNum = ct.invoice_number || rest.slice(sepIdx + 1);
+                if (recId && invNum) {
+                    deletedInvoices.push({
+                        invoiceNumber: invNum,
+                        deletedAtMs,
+                        recurringScheduleId: recId,
+                    });
+                    continue;
+                }
+            }
+        }
+        deletedInvoices.push({
+            invoiceNumber: ct.invoice_number || collisionKey,
+            deletedAtMs,
+            syncCollisionKey: collisionKey,
+            collisionOnly: true,
+        });
     }
 
     invoices.sort((a, b) => getInvoiceTimestampMs(b) - getInvoiceTimestampMs(a));
@@ -252,7 +356,13 @@ export async function pushCloudSyncSnapshot(
     // deletion wins ties against active writes).
     const incomingOps = new Map<
         string,
-        { kind: "active"; invoice: InvoiceType; ts: number } | { kind: "deleted"; ts: number }
+        | { kind: "active"; invoice: InvoiceType; ts: number }
+        | {
+              kind: "deleted";
+              ts: number;
+              recurringScheduleId?: string;
+              syncCollisionKey?: string;
+          }
     >();
 
     for (const rawInv of payload.invoices) {
@@ -266,22 +376,145 @@ export async function pushCloudSyncSnapshot(
         }
     }
 
+    const collisionTombstoneOps = new Map<
+        string,
+        { invoiceNumber: string; ts: number; syncCollisionKey: string }
+    >();
+    const recurringTombstoneOps = new Map<
+        string,
+        { invoiceNumber: string; ts: number; recurringScheduleId: string }
+    >();
+
     for (const del of payload.deletedInvoices) {
         const num = del.invoiceNumber;
-        if (!num.trim()) continue;
+        if (!num || !num.trim()) continue;
         const ts = toSafeMs(del.deletedAtMs);
+        const delRecId =
+            typeof del.recurringScheduleId === "string" &&
+            del.recurringScheduleId.trim()
+                ? del.recurringScheduleId.trim()
+                : undefined;
+        const delCollisionKey =
+            typeof del.syncCollisionKey === "string" &&
+            del.syncCollisionKey.trim()
+                ? del.syncCollisionKey.trim()
+                : undefined;
+
+        if (delRecId) {
+            const rk = `${num}\0${delRecId}`;
+            const prevRec = recurringTombstoneOps.get(rk);
+            if (!prevRec || ts >= prevRec.ts) {
+                recurringTombstoneOps.set(rk, {
+                    invoiceNumber: num,
+                    ts,
+                    recurringScheduleId: delRecId,
+                });
+            }
+            continue;
+        }
+
+        if (delCollisionKey) {
+            const prevCol = collisionTombstoneOps.get(delCollisionKey);
+            if (!prevCol || ts >= prevCol.ts) {
+                collisionTombstoneOps.set(delCollisionKey, {
+                    invoiceNumber: num,
+                    ts,
+                    syncCollisionKey: delCollisionKey,
+                });
+            }
+            if (del.collisionOnly) {
+                continue;
+            }
+            const prev = incomingOps.get(num);
+            const prevRecId =
+                prev?.kind === "active"
+                    ? (prev.invoice.details?.recurringScheduleId?.trim() ?? "")
+                    : "";
+            const prevColId =
+                prev?.kind === "active"
+                    ? prev.invoice.details?.syncCollisionKey?.trim() ||
+                      (prev.invoice.details?.clientInvoiceId?.trim()
+                          ? `cid:${prev.invoice.details.clientInvoiceId.trim()}`
+                          : "")
+                    : (prev?.syncCollisionKey ?? "");
+            if (
+                prev &&
+                (prevRecId || (prevColId && prevColId !== delCollisionKey))
+            ) {
+                continue;
+            }
+        }
+
         const prev = incomingOps.get(num);
         if (!prev || ts >= prev.ts) {
-            incomingOps.set(num, { kind: "deleted", ts });
+            incomingOps.set(num, {
+                kind: "deleted",
+                ts,
+                syncCollisionKey: delCollisionKey,
+            });
         }
     }
 
     const rpcRows: Array<Record<string, unknown>> = [];
+    for (const colOp of collisionTombstoneOps.values()) {
+        rpcRows.push({
+            invoice_number: colOp.invoiceNumber,
+            kind: "deleted_collision",
+            sync_collision_key: colOp.syncCollisionKey,
+            invoice_data: {
+                details: {
+                    invoiceNumber: colOp.invoiceNumber,
+                    savedAtMs: colOp.ts,
+                    syncCollisionKey: colOp.syncCollisionKey,
+                },
+            },
+            payment_status: "draft",
+            paid_amount: 0,
+            client_updated_at_ms: colOp.ts,
+            deleted_at: new Date(colOp.ts > 0 ? colOp.ts : Date.now()).toISOString(),
+        });
+    }
+    for (const recOp of recurringTombstoneOps.values()) {
+        rpcRows.push({
+            invoice_number: recOp.invoiceNumber,
+            kind: "deleted_recurring",
+            recurring_schedule_id: recOp.recurringScheduleId,
+            invoice_data: {
+                sender: {
+                    name: "",
+                    address: "",
+                    zipCode: "",
+                    city: "",
+                    country: "",
+                    phone: "",
+                },
+                receiver: {
+                    name: "",
+                    address: "",
+                    zipCode: "",
+                    city: "",
+                    country: "",
+                    phone: "",
+                },
+                details: {
+                    invoiceNumber: recOp.invoiceNumber,
+                    savedAtMs: recOp.ts,
+                    recurringScheduleId: recOp.recurringScheduleId,
+                },
+            },
+            payment_status: "draft",
+            paid_amount: 0,
+            client_updated_at_ms: recOp.ts,
+            deleted_at: new Date(recOp.ts > 0 ? recOp.ts : Date.now()).toISOString(),
+        });
+    }
     for (const [invoiceNumber, op] of incomingOps) {
         if (op.kind === "deleted") {
             rpcRows.push({
                 invoice_number: invoiceNumber,
                 kind: "deleted",
+                recurring_schedule_id: op.recurringScheduleId ?? null,
+                sync_collision_key: op.syncCollisionKey ?? null,
                 invoice_data: {
                     sender: {
                         name: "",
@@ -299,7 +532,16 @@ export async function pushCloudSyncSnapshot(
                         country: "",
                         phone: "",
                     },
-                    details: { invoiceNumber, savedAtMs: op.ts },
+                    details: {
+                        invoiceNumber,
+                        savedAtMs: op.ts,
+                        ...(op.recurringScheduleId
+                            ? { recurringScheduleId: op.recurringScheduleId }
+                            : {}),
+                        ...(op.syncCollisionKey
+                            ? { syncCollisionKey: op.syncCollisionKey }
+                            : {}),
+                    },
                 },
                 payment_status: "draft",
                 paid_amount: 0,

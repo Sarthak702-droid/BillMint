@@ -73,6 +73,7 @@ import {
     MessageCircle,
     PieChart,
     Plus,
+    Repeat,
     RotateCcw,
     Search,
     Trash2,
@@ -87,6 +88,17 @@ const CaPackModal = dynamic(
     () => import("@/app/components/modals/invoice/CaPackModal"),
     { ssr: false }
 );
+
+const RecurringModal = dynamic(
+    () => import("@/app/components/modals/invoice/RecurringModal"),
+    { ssr: false }
+);
+
+
+
+
+
+
 
 type FilterTab = "all" | EffectiveInvoiceStatus;
 type SortOption = "updated" | "overdue_first" | "due_soon" | "amount_desc";
@@ -261,6 +273,7 @@ export default function InvoicesTrackerClient() {
         saveInvoice,
         deleteInvoice,
         updateInvoiceStatus,
+        upsertSavedInvoiceFromServer,
         loadInvoiceIntoForm,
         newInvoice,
         cloudSyncStatus,
@@ -275,9 +288,10 @@ export default function InvoicesTrackerClient() {
     const [search, setSearch] = useState("");
     const [sortBy, setSortBy] = useState<SortOption>("overdue_first");
     const [selectedCurrency, setSelectedCurrency] = useState<string>("INR");
-    const { isPro: proActive, isAgency, authenticated } = useEntitlement();
+    const { isPro: proActive, isAgency, authenticated, boundUserId } = useEntitlement();
     const [proModalOpen, setProModalOpen] = useState(false);
     const [caPackOpen, setCaPackOpen] = useState(false);
+    const [recurringOpen, setRecurringOpen] = useState(false);
     const [pendingDeleteInvoice, setPendingDeleteInvoice] = useState<string | null>(null);
     const [dayKey, setDayKey] = useState(() => getLocalDayKey());
 
@@ -612,6 +626,25 @@ export default function InvoicesTrackerClient() {
                                 {proActive ? "Sign in to Sync" : "Cloud Sync · Pro"}
                             </Button>
                         )}
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                                if (proActive && authenticated) {
+                                    setRecurringOpen(true);
+                                } else {
+                                    setProModalOpen(true);
+                                }
+                            }}
+                        >
+                            <Repeat className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            {proActive && authenticated
+                                ? "Recurring"
+                                : proActive
+                                  ? "Sign in · Recurring"
+                                  : "Recurring · Pro"}
+                        </Button>
                         <Button
                             type="button"
                             variant="outline"
@@ -1280,6 +1313,24 @@ export default function InvoicesTrackerClient() {
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
+
+
+
+
+
+
+
+            {recurringOpen && proActive && authenticated && boundUserId && (
+                <RecurringModal
+                    key={boundUserId}
+                    open={recurringOpen}
+                    onOpenChange={setRecurringOpen}
+                    invoices={savedInvoices}
+                    currentDraft={getValues()}
+                    expectedUserId={boundUserId}
+                    onInvoiceGenerated={upsertSavedInvoiceFromServer}
+                />
+            )}
 
             {caPackOpen && (
                 <CaPackModal
