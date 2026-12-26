@@ -18,15 +18,18 @@ import {
     Loader2,
     Lock,
     Repeat,
+    RotateCcw,
     Save,
     Settings,
     ShieldCheck,
     Users,
+    XCircle,
     Zap,
 } from "lucide-react";
 
 import { Link } from "@/i18n/navigation";
 import ErrorBoundary from "@/app/components/reusables/ErrorBoundary";
+import ExpiryNoticeCard from "@/app/components/layout/ExpiryNoticeCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,6 +48,8 @@ import { formatInrFromPaise } from "@/lib/pricing";
 import {
     formatPlanLabel,
     formatTierLabel,
+    resumeSubscription,
+    type CancellationMode,
     type PlanTier,
     type ProPlanId,
 } from "@/lib/proStore";
@@ -52,6 +57,10 @@ import { buildExpiryBannerCopy, type SubscriptionState } from "@/lib/subscriptio
 
 const ProModal = dynamic(
     () => import("@/app/components/modals/pro/ProModal"),
+    { ssr: false }
+);
+const CancelSubscriptionDialog = dynamic(
+    () => import("@/app/components/modals/pro/CancelSubscriptionDialog"),
     { ssr: false }
 );
 const TeamModal = dynamic(
@@ -91,6 +100,7 @@ type AdminOverviewDto = {
     subscription: {
         plan: ProPlanId;
         tier: PlanTier;
+        source?: "env" | "db" | "none";
         licenseKeyMasked: string | null;
         boundEmail: string | null;
         expiresAt: string | null;
@@ -100,6 +110,9 @@ type AdminOverviewDto = {
         isLifetime: boolean;
         subscriptionState: SubscriptionState;
         isReadOnlyGrace: boolean;
+        cancelAtPeriodEnd?: boolean;
+        cancelledAt?: string | null;
+        cancelReason?: string | null;
     };
     settings: WorkspaceSettingsDto;
     settingsPersisted: boolean;
@@ -157,6 +170,7 @@ function AdminDashboardInner() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [savingSettings, setSavingSettings] = useState(false);
+    const [resuming, setResuming] = useState(false);
     const loadSeqRef = useRef(0);
 
     const [settingsForm, setSettingsForm] = useState<WorkspaceSettingsDto>({
@@ -173,6 +187,12 @@ function AdminDashboardInner() {
 
     const [proModalOpen, setProModalOpen] = useState(false);
     const [proModalTab, setProModalTab] = useState<"checkout" | "activate">("checkout");
+    const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+    const [cancelInitialMode, setCancelInitialMode] = useState<CancellationMode>("period_end");
+
+    useEffect(() => {
+        setCancelDialogOpen(false);
+    }, [boundUserId]);
     const [teamModalOpen, setTeamModalOpen] = useState(false);
     const [brandsModalOpen, setBrandsModalOpen] = useState(false);
     const [supportModalOpen, setSupportModalOpen] = useState(false);
@@ -222,6 +242,31 @@ function AdminDashboardInner() {
         }
         void loadOverview();
     }, [authenticated, boundUserId, entLoading, portalRole, isTeamMember, loadOverview]);
+
+    const handleResumeSubscription = async (ownerId: string) => {
+        if (resuming) return;
+        setResuming(true);
+        try {
+            const res = await resumeSubscription({ expectedUserId: ownerId });
+            if (!res.ok) {
+                toast({
+                    variant: "destructive",
+                    title: "Could not resume subscription",
+                    description: res.error ?? "Please try again shortly.",
+                });
+                return;
+            }
+            toast({
+                title: "Subscription resumed",
+                description: res.syncFailed
+                    ? "Your change was saved, but refreshing plan status failed. Please refresh the page."
+                    : "Your cancellation has been reversed and your plan remains active.",
+            });
+            void loadOverview();
+        } finally {
+            setResuming(false);
+        }
+    };
 
     const handleSaveSettings = async () => {
         setSavingSettings(true);
@@ -275,7 +320,7 @@ function AdminDashboardInner() {
     if (!authenticated) {
         return (
             <main className="container flex min-h-[60vh] items-center justify-center py-12">
-                <div className="w-full max-w-md rounded-2xl border border-border bg-card p-8 text-center shadow-card">
+                <div className="w-full max-w-md rounded-lg border border-border bg-card p-8 text-center shadow-card">
                     <ShieldCheck className="mx-auto h-10 w-10 text-emerald-600 dark:text-emerald-400" />
                     <h1 className="mt-4 text-xl font-bold text-foreground">
                         Admin Sign-in Required
@@ -298,7 +343,7 @@ function AdminDashboardInner() {
             <main className="container flex min-h-[60vh] items-center justify-center py-12">
                 <div
                     data-testid="admin-access-denied"
-                    className="w-full max-w-md rounded-2xl border border-border bg-card p-8 text-center shadow-card"
+                    className="w-full max-w-md rounded-lg border border-border bg-card p-8 text-center shadow-card"
                 >
                     <Lock className="mx-auto h-10 w-10 text-muted-foreground" />
                     <h1 className="mt-4 text-xl font-bold text-foreground">
@@ -320,7 +365,7 @@ function AdminDashboardInner() {
     if (error || !overview) {
         return (
             <main className="container py-12">
-                <div className="mx-auto max-w-lg rounded-2xl border border-rose-200 bg-rose-50/70 p-6 text-center dark:border-rose-900 dark:bg-rose-950/40">
+                <div className="mx-auto max-w-lg rounded-lg border border-rose-200 bg-rose-50/70 p-6 text-center dark:border-rose-900 dark:bg-rose-950/40">
                     <AlertTriangle className="mx-auto h-8 w-8 text-rose-600 dark:text-rose-400" />
                     <h1 className="mt-3 text-lg font-semibold text-foreground">
                         Unable to load Admin Console
@@ -345,7 +390,9 @@ function AdminDashboardInner() {
     const activePlan = subscription.plan ?? entPlan;
     const isAgency = activeTier === "agency";
     const isPro = activeTier === "pro" || activeTier === "agency";
+    const cancelAtPeriodEnd = Boolean(subscription.cancelAtPeriodEnd);
     const ownerUserId = overview.admin.id || boundUserId || "";
+    const canCancelDbSubscription = isPro && (subscription.source ?? "db") === "db";
 
     const expiryCopy = buildExpiryBannerCopy({
         subscriptionState: subscription.subscriptionState,
@@ -353,11 +400,13 @@ function AdminDashboardInner() {
         daysRemaining: subscription.daysRemaining,
         graceDaysRemaining: subscription.graceDaysRemaining,
         portalRole: "admin",
+        cancelAtPeriodEnd,
+        expiresAt: subscription.expiresAt,
     });
 
     return (
         <main className="min-h-[calc(100dvh-8rem)] bg-background py-8 md:py-10">
-            <div className="container max-w-6xl space-y-6">
+            <div className="container space-y-6">
                 {/* Header */}
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                     <div>
@@ -376,9 +425,17 @@ function AdminDashboardInner() {
                                       ? "Pro Admin Console"
                                       : "Workspace Admin Console"}
                             </h1>
-                            <Badge className="bg-emerald-600 text-white hover:bg-emerald-700">
+                            <Badge
+                                className={
+                                    cancelAtPeriodEnd
+                                        ? "bg-amber-600 text-white hover:bg-amber-700"
+                                        : "bg-emerald-600 text-white hover:bg-emerald-700"
+                                }
+                            >
                                 <Crown className="mr-1 h-3 w-3" />
-                                {formatTierLabel(activeTier)}
+                                {cancelAtPeriodEnd
+                                    ? `${formatTierLabel(activeTier)} · Cancelling`
+                                    : formatTierLabel(activeTier)}
                             </Badge>
                         </div>
                         <p className="mt-1 text-sm text-muted-foreground">
@@ -399,63 +456,84 @@ function AdminDashboardInner() {
                             <KeyRound className="mr-1.5 h-3.5 w-3.5" />
                             License Key
                         </Button>
-                        <Button
-                            type="button"
-                            variant={
-                                subscription.subscriptionState === "grace" ||
-                                subscription.subscriptionState === "expired" ||
-                                subscription.subscriptionState === "expiring_soon"
-                                    ? "destructive"
-                                    : "brand"
-                            }
-                            size="sm"
-                            onClick={() => {
-                                setProModalTab("checkout");
-                                setProModalOpen(true);
-                            }}
-                        >
-                            <Zap className="mr-1.5 h-3.5 w-3.5" />
-                            {isPro ? "Renew / Manage Plan" : "Upgrade Plan"}
-                        </Button>
-                    </div>
-                </div>
 
-                {/* Inline Expiry Notice inside Admin Console */}
-                {expiryCopy && (
-                    <div
-                        className={`rounded-2xl border p-4 text-white ${
-                            expiryCopy.severity === "amber"
-                                ? "border-amber-500 bg-amber-500 text-slate-950"
-                                : "border-[#b81224] bg-[#E23744]"
-                        }`}
-                    >
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div>
-                                <p className="text-sm font-bold">{expiryCopy.headline}</p>
-                                <p className="mt-0.5 text-xs opacity-90">{expiryCopy.subtext}</p>
-                            </div>
+                        {cancelAtPeriodEnd && canCancelDbSubscription ? (
                             <Button
                                 type="button"
+                                variant="brand"
                                 size="sm"
-                                className={
-                                    expiryCopy.severity === "amber"
-                                        ? "bg-slate-950 text-white hover:bg-slate-800"
-                                        : "bg-white text-[#E23744] hover:bg-red-50"
+                                disabled={resuming}
+                                onClick={() => void handleResumeSubscription(ownerUserId)}
+                            >
+                                {resuming ? (
+                                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                    <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                                )}
+                                Resume Plan
+                            </Button>
+                        ) : (
+                            <Button
+                                type="button"
+                                variant={
+                                    subscription.subscriptionState === "grace" ||
+                                    subscription.subscriptionState === "expired" ||
+                                    subscription.subscriptionState === "expiring_soon"
+                                        ? "destructive"
+                                        : "brand"
                                 }
+                                size="sm"
                                 onClick={() => {
                                     setProModalTab("checkout");
                                     setProModalOpen(true);
                                 }}
                             >
-                                Recharge Now
+                                <Zap className="mr-1.5 h-3.5 w-3.5" />
+                                {isPro ? "Renew / Manage Plan" : "Upgrade Plan"}
                             </Button>
-                        </div>
+                        )}
+
+                        {canCancelDbSubscription && (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                data-testid="admin-cancel-subscription"
+                                onClick={() => {
+                                    setCancelInitialMode(
+                                        cancelAtPeriodEnd ||
+                                            subscription.isLifetime ||
+                                            subscription.isReadOnlyGrace
+                                            ? "immediate"
+                                            : "period_end"
+                                    );
+                                    setCancelDialogOpen(true);
+                                }}
+                                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            >
+                                <XCircle className="mr-1.5 h-3.5 w-3.5" />
+                                {cancelAtPeriodEnd ? "End Now" : "Cancel Plan"}
+                            </Button>
+                        )}
                     </div>
+                </div>
+
+                {/* Inline Expiry / Cancellation Notice inside Admin Console */}
+                {expiryCopy && (
+                    <ExpiryNoticeCard
+                        copy={expiryCopy}
+                        resuming={resuming}
+                        onResume={() => void handleResumeSubscription(ownerUserId)}
+                        onRecharge={() => {
+                            setProModalTab("checkout");
+                            setProModalOpen(true);
+                        }}
+                    />
                 )}
 
                 {/* Subscription Summary Cards */}
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="rounded-2xl border border-border bg-card p-5">
+                    <div className="rounded-lg border border-border bg-card p-5">
                         <p className="text-xs font-medium text-muted-foreground">
                             Active Plan
                         </p>
@@ -467,23 +545,31 @@ function AdminDashboardInner() {
                         </p>
                     </div>
 
-                    <div className="rounded-2xl border border-border bg-card p-5">
+                    <div className="rounded-lg border border-border bg-card p-5">
                         <p className="text-xs font-medium text-muted-foreground">
                             Subscription Status
                         </p>
-                        <p className="mt-1.5 text-xl font-bold capitalize text-foreground">
-                            {subscription.subscriptionState.replace("_", " ")}
+                        <p
+                            className={`mt-1.5 text-xl font-bold capitalize ${
+                                cancelAtPeriodEnd
+                                    ? "text-amber-700 dark:text-amber-400"
+                                    : "text-foreground"
+                            }`}
+                        >
+                            {cancelAtPeriodEnd
+                                ? "Cancelling"
+                                : subscription.subscriptionState.replace("_", " ")}
                         </p>
                         <p className="mt-1 text-xs text-muted-foreground">
                             {subscription.isLifetime
                                 ? "Lifetime validity"
                                 : subscription.expiresAt
-                                  ? `Valid until ${formatDateLabel(subscription.expiresAt)}`
+                                  ? `${cancelAtPeriodEnd ? "Ends" : "Valid until"} ${formatDateLabel(subscription.expiresAt)}`
                                   : "Free tier — no expiry"}
                         </p>
                     </div>
 
-                    <div className="rounded-2xl border border-border bg-card p-5">
+                    <div className="rounded-lg border border-border bg-card p-5">
                         <p className="text-xs font-medium text-muted-foreground">
                             {isAgency ? "Team Seats" : "Access Mode"}
                         </p>
@@ -501,7 +587,7 @@ function AdminDashboardInner() {
                         </p>
                     </div>
 
-                    <div className="rounded-2xl border border-border bg-card p-5">
+                    <div className="rounded-lg border border-border bg-card p-5">
                         <p className="text-xs font-medium text-muted-foreground">
                             Billing Security
                         </p>
@@ -516,7 +602,7 @@ function AdminDashboardInner() {
                 </div>
 
                 {/* Plan-Isolated Modules (NO noisy Agency clutter on Pro!) */}
-                <section className="rounded-2xl border border-border bg-card p-6">
+                <section className="rounded-lg border border-border bg-card p-6">
                     <h2 className="text-base font-semibold text-foreground">
                         {isAgency
                             ? "Agency Modules & Controls"
@@ -529,7 +615,7 @@ function AdminDashboardInner() {
                     </p>
 
                     <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                        <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-3.5">
+                        <div className="flex items-start gap-3 rounded-md border border-border bg-muted/30 p-3.5">
                             <Cloud className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                             <div>
                                 <p className="text-sm font-medium text-foreground">Cloud Sync</p>
@@ -538,7 +624,7 @@ function AdminDashboardInner() {
                                 </p>
                             </div>
                         </div>
-                        <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-3.5">
+                        <div className="flex items-start gap-3 rounded-md border border-border bg-muted/30 p-3.5">
                             <BellRing className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                             <div>
                                 <p className="text-sm font-medium text-foreground">Auto Reminders</p>
@@ -547,7 +633,7 @@ function AdminDashboardInner() {
                                 </p>
                             </div>
                         </div>
-                        <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-3.5">
+                        <div className="flex items-start gap-3 rounded-md border border-border bg-muted/30 p-3.5">
                             <Repeat className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                             <div>
                                 <p className="text-sm font-medium text-foreground">Recurring Invoices</p>
@@ -556,7 +642,7 @@ function AdminDashboardInner() {
                                 </p>
                             </div>
                         </div>
-                        <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-3.5">
+                        <div className="flex items-start gap-3 rounded-md border border-border bg-muted/30 p-3.5">
                             <ShieldCheck className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                             <div>
                                 <p className="text-sm font-medium text-foreground">Clean PDFs</p>
@@ -572,7 +658,7 @@ function AdminDashboardInner() {
                                 <button
                                     type="button"
                                     onClick={() => setBrandsModalOpen(true)}
-                                    className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
+                                    className="flex items-start gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
                                 >
                                     <Building2 className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                                     <div>
@@ -587,7 +673,7 @@ function AdminDashboardInner() {
                                 <button
                                     type="button"
                                     onClick={() => setTeamModalOpen(true)}
-                                    className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
+                                    className="flex items-start gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
                                 >
                                     <Users className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                                     <div>
@@ -601,7 +687,7 @@ function AdminDashboardInner() {
                                 </button>
                                 <Link
                                     href="/invoices"
-                                    className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
+                                    className="flex items-start gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
                                 >
                                     <Layers className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                                     <div>
@@ -616,7 +702,7 @@ function AdminDashboardInner() {
                                 <button
                                     type="button"
                                     onClick={() => setSupportModalOpen(true)}
-                                    className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
+                                    className="flex items-start gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
                                 >
                                     <LifeBuoy className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                                     <div>
@@ -635,7 +721,7 @@ function AdminDashboardInner() {
 
                 {/* Workspace Settings (Admin configures -> Team Users inherit read-only) */}
                 <div className="grid gap-6 lg:grid-cols-2">
-                    <section className="rounded-2xl border border-border bg-card p-6">
+                    <section className="rounded-lg border border-border bg-card p-6">
                         <div className="flex items-center gap-2">
                             <Settings className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                             <h2 className="text-base font-semibold text-foreground">
@@ -805,7 +891,7 @@ function AdminDashboardInner() {
 
                     {/* Billing History & Security Audit Logs */}
                     <div className="space-y-6">
-                        <section className="rounded-2xl border border-border bg-card p-6">
+                        <section className="rounded-lg border border-border bg-card p-6">
                             <div className="flex items-center gap-2">
                                 <CreditCard className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                                 <h2 className="text-base font-semibold text-foreground">
@@ -845,7 +931,7 @@ function AdminDashboardInner() {
                             )}
                         </section>
 
-                        <section className="rounded-2xl border border-border bg-card p-6">
+                        <section className="rounded-lg border border-border bg-card p-6">
                             <div className="flex items-center gap-2">
                                 <Activity className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                                 <h2 className="text-base font-semibold text-foreground">
@@ -907,6 +993,26 @@ function AdminDashboardInner() {
                 }
                 defaultTab={proModalTab}
             />
+
+            {canCancelDbSubscription && (
+                <CancelSubscriptionDialog
+                    key={ownerUserId ?? "none"}
+                    open={cancelDialogOpen}
+                    onOpenChange={setCancelDialogOpen}
+                    plan={activePlan}
+                    tier={activeTier}
+                    expiresAt={subscription.expiresAt}
+                    isLifetime={subscription.isLifetime}
+                    isReadOnlyGrace={subscription.isReadOnlyGrace}
+                    cancelAtPeriodEnd={cancelAtPeriodEnd}
+                    expectedUserId={ownerUserId}
+                    initialMode={cancelInitialMode}
+                    onCompleted={() => {
+                        void loadOverview();
+                    }}
+                />
+            )}
+
             {isAgency && ownerUserId && (
                 <>
                     <TeamModal

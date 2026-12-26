@@ -75,7 +75,7 @@ export default async function LandingContent({
 
     return (
         <section className="border-t border-border bg-background">
-            <div className="mx-auto w-full max-w-4xl px-4 py-16 sm:px-6 md:py-24">
+            <div className="container py-14 md:py-20">
                 <div>
                     {/*
                      * The page's real h1. The builder's heading was demoted to
@@ -135,7 +135,7 @@ export default async function LandingContent({
                  * the same FAQPage from two URLs makes them compete for the
                  * same rich result rather than reinforcing each other.
                  */}
-                <div className="mt-16 border-t border-border pt-12">
+                <div className="mt-14 max-w-4xl border-t border-border pt-12">
                     <h2 className="text-xl font-semibold tracking-tight text-foreground">
                         {landing.faqHeading}
                     </h2>

@@ -60,7 +60,7 @@ export default function SacCodeFinderClient({ locale }: { locale: string }) {
     };
 
     return (
-        <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+        <main className="container py-8 sm:py-10">
             <Link
                 href={`/${locale}/tools`}
                 className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
@@ -86,7 +86,7 @@ export default function SacCodeFinderClient({ locale }: { locale: string }) {
             </div>
 
             {/* Search & Filters */}
-            <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <div className="mb-6 flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:p-5">
                 <div className="relative">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
@@ -145,7 +145,7 @@ export default function SacCodeFinderClient({ locale }: { locale: string }) {
 
             {/* Cards */}
             {filtered.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center">
+                <div className="rounded-lg border border-dashed border-border bg-card px-6 py-12 text-center">
                     <p className="text-sm font-medium text-foreground">
                         No matching SAC/HSN code found.
                     </p>
@@ -214,7 +214,7 @@ export default function SacCodeFinderClient({ locale }: { locale: string }) {
                 </div>
             )}
 
-            <div className="mt-10 flex flex-col items-start justify-between gap-4 rounded-2xl border border-border bg-card p-6 sm:flex-row sm:items-center">
+            <div className="mt-10 flex flex-col items-start justify-between gap-4 rounded-lg border border-border bg-card p-6 sm:flex-row sm:items-center">
                 <div>
                     <h2 className="text-base font-semibold text-foreground">
                         Found your SAC code?

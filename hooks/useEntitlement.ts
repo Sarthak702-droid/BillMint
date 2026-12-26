@@ -31,7 +31,7 @@ export type UseEntitlementResult = {
   source: "env" | "db" | "none" | undefined;
   authenticated: boolean;
   userEmail: string | null;
-  // Subscription lifecycle & 7-day read-only grace window
+  // Subscription lifecycle, grace window & cancellation
   expiresAt: string | null;
   gracePeriodEndsAt: string | null;
   daysRemaining: number | null;
@@ -39,6 +39,9 @@ export type UseEntitlementResult = {
   isLifetime: boolean;
   subscriptionState: SubscriptionState;
   isReadOnlyGrace: boolean;
+  cancelAtPeriodEnd: boolean;
+  cancelledAt: string | null;
+  cancelReason: string | null;
   expiredPlan: ProPlanId | null;
   // Workspace RBAC
   workspaceOwnerId: string | null;
@@ -141,6 +144,9 @@ export function useEntitlement(): UseEntitlementResult {
     isLifetime: Boolean(proState.isLifetime),
     subscriptionState,
     isReadOnlyGrace: Boolean(proState.isReadOnlyGrace),
+    cancelAtPeriodEnd: Boolean(proState.cancelAtPeriodEnd),
+    cancelledAt: proState.cancelledAt ?? null,
+    cancelReason: proState.cancelReason ?? null,
     expiredPlan: proState.expiredPlan ?? null,
     workspaceOwnerId: proState.workspaceOwnerId ?? proState.boundUserId ?? null,
     workspaceRole,

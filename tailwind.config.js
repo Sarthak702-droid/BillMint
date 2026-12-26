@@ -10,15 +10,13 @@ module.exports = {
     theme: {
         container: {
             center: true,
-            // Gutters must exist at every width. Previously a flat "2rem",
-            // which was also gated behind `lg:` at the call sites.
             padding: {
                 DEFAULT: "1rem",
-                sm: "1.5rem",
-                lg: "2rem",
+                sm: "1.25rem",
+                lg: "1.5rem",
             },
             screens: {
-                "2xl": "1400px",
+                "2xl": "1536px",
             },
         },
         extend: {

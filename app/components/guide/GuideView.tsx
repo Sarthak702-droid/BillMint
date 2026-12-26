@@ -52,7 +52,7 @@ export default function GuideView({
 
     return (
         <div className="bg-background">
-            <div className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 sm:py-14 lg:py-16">
+            <div className="container py-8 sm:py-10 lg:py-12">
                 {/* Back navigation matching Pricing & Tools */}
                 <Link
                     href="/"

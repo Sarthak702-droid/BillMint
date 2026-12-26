@@ -230,23 +230,22 @@ test.describe("Plan Tier Enforcement & License Binding (Step 3)", () => {
         );
         expect(trackerOverflow).toBe(false);
 
-        // 5. Clear license on this device, verify local downgrade, reload re-syncs account entitlement, then Sign out -> stays Free
+        // 5. Clear local key on this device: immediately re-syncs account-bound entitlement from server (never falsely drops to Free)
         await page.goto("/en/pricing");
         await page.getByRole("button", { name: /Manage License/i }).click();
         await expect(
             page.getByText(/Agency Active \(Agency \/ Studio\)/i)
         ).toBeVisible();
-        await page.getByRole("button", { name: "Clear", exact: true }).click();
+        await expect(page.getByText("BM-AGY-WXYZ-5678")).toBeVisible();
+        await page.getByRole("button", { name: "Clear Key", exact: true }).click();
+        await expect(page.getByText("BM-AGY-WXYZ-5678")).not.toBeVisible();
+        await expect(page.getByText("BM-AGY-••••-5678").first()).toBeVisible();
         await expect(
-            page.getByText(/Agency Active \(Agency \/ Studio\)/i)
-        ).not.toBeVisible();
+            page.getByText(/account-bound subscription is still active/i).first()
+        ).toBeVisible();
         await page.keyboard.press("Escape");
-        await expect(
-            page.getByRole("button", { name: /Manage License/i })
-        ).not.toBeVisible();
-        await expect(page.getByText("Current Plan")).toHaveCount(0);
 
-        // Reload while still signed in restores the account-bound Agency entitlement from server
+        // Reload while still signed in keeps the account-bound Agency entitlement active
         await page.reload();
         await expect(
             page.getByRole("button", { name: /Manage License/i })

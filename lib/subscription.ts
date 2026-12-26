@@ -9,6 +9,8 @@ export type SubscriptionState =
     | "grace"
     | "expired";
 
+export type CancellationMode = "period_end" | "immediate";
+
 export const EXPIRING_SOON_DAYS = 7;
 export const URGENT_EXPIRY_DAYS = 3;
 export const GRACE_PERIOD_DAYS = 7;
@@ -135,12 +137,25 @@ export type ExpiryBannerCopy = {
     headline: string;
     subtext: string;
     ctaLabel: string | null;
+    ctaAction?: "renew" | "resume";
     dismissible: boolean;
 };
 
+function formatShortDate(iso: string | null | undefined): string | null {
+    if (!iso) return null;
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return null;
+    return dt.toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+    });
+}
+
 /**
- * Generates witty, friendly Zomato-style Hinglish expiry notification copy.
- * Strictly hides payment/recharge CTAs from non-admin team members (`user` role).
+ * Generates witty, friendly Zomato-style Hinglish expiry notification copy
+ * (and calm cancellation notices when `cancelAtPeriodEnd` is enabled).
+ * Strictly hides payment/recharge/resume CTAs from non-admin team members (`user` role).
  */
 export function buildExpiryBannerCopy(params: {
     subscriptionState: SubscriptionState;
@@ -148,13 +163,47 @@ export function buildExpiryBannerCopy(params: {
     daysRemaining: number | null;
     graceDaysRemaining: number | null;
     portalRole: PortalRole;
+    cancelAtPeriodEnd?: boolean;
+    expiresAt?: string | null;
 }): ExpiryBannerCopy | null {
-    const { subscriptionState, tier, daysRemaining, graceDaysRemaining, portalRole } =
-        params;
+    const {
+        subscriptionState,
+        tier,
+        daysRemaining,
+        graceDaysRemaining,
+        portalRole,
+        cancelAtPeriodEnd = false,
+        expiresAt = null,
+    } = params;
     const isAdmin = portalRole === "admin";
     const planName = tier === "agency" ? "Agency" : "Pro";
 
-    if (subscriptionState === "free" || subscriptionState === "active") {
+    if (subscriptionState === "free") {
+        return null;
+    }
+
+    if (
+        cancelAtPeriodEnd &&
+        (subscriptionState === "active" || subscriptionState === "expiring_soon")
+    ) {
+        const endDate = formatShortDate(expiresAt);
+        const dateText = endDate ?? "the end of your current period";
+        return {
+            severity: "amber",
+            badge: "CANCELLING",
+            headline: isAdmin
+                ? `Your ${planName} subscription is scheduled to cancel on ${dateText}.`
+                : `Workspace ${planName} plan is scheduled to end on ${dateText}.`,
+            subtext: isAdmin
+                ? "Full access stays active until then — no further charges will happen. Changed your mind? Resume anytime."
+                : "Access remains active until then. Your invoices and data stay safe.",
+            ctaLabel: isAdmin ? "Resume Plan" : null,
+            ctaAction: "resume",
+            dismissible: true,
+        };
+    }
+
+    if (subscriptionState === "active") {
         return null;
     }
 
@@ -173,6 +222,7 @@ export function buildExpiryBannerCopy(params: {
                     ? "Chai thandi ho jaaye chalega, billing workflow nahi. Ek click mein renew karo."
                     : "Data bilkul safe hai. Renewal sirf aapke Workspace Admin ke paas hai.",
                 ctaLabel: isAdmin ? "Recharge Now" : null,
+                ctaAction: "renew",
                 dismissible: false,
             };
         }
@@ -188,6 +238,7 @@ export function buildExpiryBannerCopy(params: {
                     ? "Expiry ke baad bhi 7 din read-only grace milega, par full speed ke liye abhi renew kar do."
                     : "Apne Admin ko reminder bhej do taaki Cloud Sync & Reminders chalu rahein.",
                 ctaLabel: isAdmin ? "Recharge Now" : null,
+                ctaAction: "renew",
                 dismissible: false,
             };
         }
@@ -202,6 +253,7 @@ export function buildExpiryBannerCopy(params: {
                 ? "Samay se recharge kar lo taaki auto reminders aur cloud sync bina ruke chalte rahein."
                 : "Aapko kuch pay nahi karna hai — bas Admin ko ek heads-up de sakte ho.",
             ctaLabel: isAdmin ? "Renew Plan" : null,
+            ctaAction: "renew",
             dismissible: true,
         };
     }
@@ -218,6 +270,7 @@ export function buildExpiryBannerCopy(params: {
                 ? "Aapke saare invoices 100% safe hain. Recharge karo aur wapas full speed pakdo!"
                 : "Naye cloud updates pause hain. Apne Admin ko plan renew karne ke liye bol do.",
             ctaLabel: isAdmin ? "Recharge Now" : null,
+            ctaAction: "renew",
             dismissible: false,
         };
     }
@@ -233,6 +286,7 @@ export function buildExpiryBannerCopy(params: {
             ? "Data kahin nahi gaya, sab safe hai. Turant renew karke Cloud Sync & Pro features unlock karo."
             : "Billing access sirf Admin ke paas hai. Admin ko recharge karne ke liye bol do.",
         ctaLabel: isAdmin ? "Recharge Now" : null,
+        ctaAction: "renew",
         dismissible: false,
     };
 }

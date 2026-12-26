@@ -51,6 +51,9 @@ export type RequestEntitlement = {
     isLifetime: boolean;
     subscriptionState: SubscriptionState;
     isReadOnlyGrace: boolean;
+    cancelAtPeriodEnd: boolean;
+    cancelledAt: string | null;
+    cancelReason: string | null;
     expiredPlan?: ProPlanId | null;
     // Workspace RBAC (2-portal SaaS model backed by fine-grained team_members roles)
     workspaceOwnerId: string | null;
@@ -159,7 +162,7 @@ export async function getSessionUserFromRequest(
 
 /**
  * Resolves the caller's plan entitlement, subscription lifecycle/grace window,
- * and strict server-side RBAC workspace role.
+ * cancellation state, and strict server-side RBAC workspace role.
  *
  * - If the user owns their own paid license -> `workspaceRole: "owner"`, `portalRole: "admin"`.
  * - If the user is an active invited member without owning a paid license -> inherits the
@@ -185,6 +188,9 @@ export async function resolveRequestEntitlement(
               isLifetime: false,
               subscriptionState: "free" as SubscriptionState,
               isReadOnlyGrace: false,
+              cancelAtPeriodEnd: false,
+              cancelledAt: null,
+              cancelReason: null,
           };
 
     const headerKey = req.headers.get("x-billmint-license");
@@ -213,6 +219,9 @@ export async function resolveRequestEntitlement(
     let isLifetime = ownEntitlement.isLifetime;
     let subscriptionState = ownEntitlement.subscriptionState;
     let isReadOnlyGrace = ownEntitlement.isReadOnlyGrace;
+    let cancelAtPeriodEnd = Boolean(ownEntitlement.cancelAtPeriodEnd);
+    let cancelledAt = ownEntitlement.cancelledAt ?? null;
+    let cancelReason = ownEntitlement.cancelReason ?? null;
     let expiredPlan: ProPlanId | null =
         "expiredPlan" in ownEntitlement ? (ownEntitlement.expiredPlan ?? null) : null;
     let ownerLookupError = false;
@@ -260,6 +269,9 @@ export async function resolveRequestEntitlement(
             isLifetime = Boolean(headerVerification.isLifetime);
             subscriptionState = headerVerification.subscriptionState ?? "active";
             isReadOnlyGrace = Boolean(headerVerification.isReadOnlyGrace);
+            cancelAtPeriodEnd = Boolean(headerVerification.cancelAtPeriodEnd);
+            cancelledAt = headerVerification.cancelledAt ?? null;
+            cancelReason = headerVerification.cancelReason ?? null;
             expiredPlan = null;
         }
     }
@@ -282,7 +294,7 @@ export async function resolveRequestEntitlement(
         if (ownerHasTeamAccess) {
             plan = ownerEnt.plan;
             source = ownerEnt.source;
-            // Never expose the owner's license key string to invited users.
+            // Never expose the owner's license key string or cancel reason to invited users.
             licenseKeyMasked = null;
             boundEmail = null;
             expiresAt = ownerEnt.expiresAt;
@@ -292,6 +304,9 @@ export async function resolveRequestEntitlement(
             isLifetime = ownerEnt.isLifetime;
             subscriptionState = ownerEnt.subscriptionState;
             isReadOnlyGrace = ownerEnt.isReadOnlyGrace;
+            cancelAtPeriodEnd = Boolean(ownerEnt.cancelAtPeriodEnd);
+            cancelledAt = ownerEnt.cancelledAt ?? null;
+            cancelReason = null;
             expiredPlan = ownerEnt.expiredPlan ?? null;
         }
     }
@@ -333,6 +348,9 @@ export async function resolveRequestEntitlement(
         isLifetime,
         subscriptionState,
         isReadOnlyGrace,
+        cancelAtPeriodEnd,
+        cancelledAt,
+        cancelReason,
         expiredPlan,
         workspaceOwnerId,
         workspaceRole,
