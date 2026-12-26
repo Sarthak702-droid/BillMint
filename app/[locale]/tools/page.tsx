@@ -1,50 +1,29 @@
 import type { Metadata } from "next";
 import { setRequestLocale } from "next-intl/server";
 
-// SEO
-import { languageAlternates, ROOTKEYWORDS } from "@/lib/seo";
-import { BASE_URL } from "@/lib/variables";
-
-// Client UI
+import { buildPageMetadata, buildToolsItemListJsonLd } from "@/lib/seo";
+import { TOOL_CATALOG } from "@/lib/tools/catalog";
 import ToolsHubClient from "./ToolsHubClient";
 
 export async function generateMetadata(props: {
     params: Promise<{ locale: string }>;
 }): Promise<Metadata> {
     const { locale } = await props.params;
-    const title = "Free GST & UPI Tools for Indian Freelancers — BillMint";
-    const description =
-        "Zero-login browser tools for Indian freelancers and agencies: GST Calculator (CGST/SGST/IGST), SAC/HSN Code Finder, and UPI QR Code Generator.";
-
-    const languages = Object.fromEntries(
-        Object.entries(languageAlternates()).map(([lang, path]) => [
-            lang,
-            `${path}/tools`,
-        ])
-    );
-
-    return {
-        metadataBase: new URL(BASE_URL),
-        title,
-        description,
+    return buildPageMetadata({
+        locale,
+        pathSuffix: "/tools",
+        title: "12 Free GST, Billing, Rent Receipt & UPI Tools — BillMint",
+        description:
+            "Zero-login browser tools for Indian freelancers, businesses, and salaried taxpayers: GST Invoice, Bill of Supply, Quotation, Proforma, Delivery Challan, Rent Receipt (HRA), Freelance Receipt, TDS, GST Late Fee, GST Calculator, SAC/HSN Finder, and UPI QR Generator.",
         keywords: [
-            ...ROOTKEYWORDS,
-            "free gst calculator india",
+            "free gst tools india",
+            "free invoice generator india",
+            "rent receipt generator hra",
+            "tds calculator india",
             "sac code finder",
             "upi qr code generator",
         ],
-        robots: { index: true, follow: true },
-        alternates: { canonical: `/${locale}/tools`, languages },
-        openGraph: {
-            type: "website",
-            siteName: "BillMint",
-            title,
-            description,
-            url: `/${locale}/tools`,
-            locale,
-        },
-        twitter: { card: "summary_large_image", title, description },
-    };
+    });
 }
 
 export default async function ToolsHubPage(props: {
@@ -52,6 +31,17 @@ export default async function ToolsHubPage(props: {
 }) {
     const { locale } = await props.params;
     setRequestLocale(locale);
+    const itemListJsonLd = buildToolsItemListJsonLd(locale, TOOL_CATALOG);
 
-    return <ToolsHubClient locale={locale} />;
+    return (
+        <>
+            <script
+                type="application/ld+json"
+                dangerouslySetInnerHTML={{
+                    __html: JSON.stringify(itemListJsonLd).replace(/</g, "\\u003c"),
+                }}
+            />
+            <ToolsHubClient locale={locale} />
+        </>
+    );
 }

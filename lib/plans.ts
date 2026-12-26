@@ -21,6 +21,10 @@ export type PlanFeature =
 
 export type PlanCapabilities = Record<PlanFeature, boolean>;
 
+/** Conversion-ladder limits (non-destructive soft hooks on Free). */
+export const FREE_ACCOUNT_INVOICE_SYNC_LIMIT = 10;
+export const DEFAULT_FOUNDING_LIFETIME_CAP = 100;
+
 export const PRO_KEY_REGEX = /^BM-PRO-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 export const AGENCY_KEY_REGEX = /^BM-AGY-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 export const LICENSE_KEY_REGEX = /^BM-(?:PRO|AGY)-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
@@ -97,7 +101,8 @@ export function getPlanCapabilities(tier: PlanTier): PlanCapabilities {
   return {
     remove_watermark: isPro,
     payment_tracker: true,
-    ca_pack: true,
+    // Monthly CA GST Zip Pack (PDFs + GSTR-ready CSV) is strictly Pro/Agency.
+    ca_pack: isPro,
     cloud_sync: isPro,
     recurring_invoices: isPro,
     auto_reminders: isPro,

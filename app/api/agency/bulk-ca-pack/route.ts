@@ -10,6 +10,7 @@ import {
 import { getInvoiceMonthKey } from "@/lib/caPack";
 import { computeTrackerSummary } from "@/lib/invoiceTracker";
 import { BulkCaPackRequestSchema } from "@/lib/schemas";
+import { recordAuditLog } from "@/lib/server/auditLog";
 import { listBrandsForUser } from "@/lib/server/brandStore";
 import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
 import { requirePlanTier } from "@/lib/server/requirePlan";
@@ -398,6 +399,20 @@ export async function POST(req: NextRequest) {
 
         const safeMonth = sanitizeFilenamePart(month) || "monthly";
         const asciiName = `BillMint-Bulk-CA-Pack-${safeMonth}.zip`;
+        void recordAuditLog({
+            workspaceOwnerId: gate.entitlement.workspaceOwnerId ?? userId,
+            actorUserId: userId,
+            actorRole: gate.entitlement.workspaceRole,
+            action: "export.bulk_ca_pack_downloaded",
+            resource: "/api/agency/bulk-ca-pack",
+            status: "allowed",
+            req,
+            metadata: {
+                brandCount: buckets.length,
+                invoiceCount: flatInvoices.length,
+            },
+        });
+
         return new NextResponse(zipBytes, {
             status: 200,
             headers: {

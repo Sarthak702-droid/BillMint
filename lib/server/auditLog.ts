@@ -34,9 +34,11 @@ function hashClientIp(req?: NextRequest): string | null {
     try {
         const key = getClientKey(req);
         if (!key) return null;
+        const salt =
+            process.env.BETTER_AUTH_SECRET?.trim() || "billmint-audit";
         return crypto
             .createHash("sha256")
-            .update(`billmint-audit:${key}`, "utf8")
+            .update(`${salt}:audit-ip:${key}`, "utf8")
             .digest("hex")
             .slice(0, 16);
     } catch {
@@ -44,6 +46,9 @@ function hashClientIp(req?: NextRequest): string | null {
     }
 }
 
+/**
+ * Strips secrets and direct PII from 12-month audit log metadata (DPDP Rules 6 & 8).
+ */
 function isSensitiveAuditKey(key: string): boolean {
     const lk = key.toLowerCase();
     return (
@@ -51,6 +56,17 @@ function isSensitiveAuditKey(key: string): boolean {
         lk.includes("token") ||
         lk.includes("password") ||
         lk.includes("signature") ||
+        lk.includes("email") ||
+        lk.includes("phone") ||
+        lk.includes("mobile") ||
+        lk.includes("upi") ||
+        lk.includes("accountnumber") ||
+        lk.includes("account_number") ||
+        lk.includes("bankaccount") ||
+        lk.includes("ifsc") ||
+        lk.includes("gstin") ||
+        lk.includes("address") ||
+        lk === "pan" ||
         lk === "licensekey" ||
         lk === "license_key" ||
         lk === "authorization" ||

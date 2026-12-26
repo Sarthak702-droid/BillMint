@@ -154,6 +154,16 @@ test.describe("Razorpay payment workflow & idempotency", () => {
             });
         });
 
+        await page.route("**/api/payments/create-subscription", async (route) => {
+            await route.fulfill({
+                status: 501,
+                json: {
+                    ok: false,
+                    code: "subscriptions_not_configured",
+                    error: "Recurring subscriptions are not configured.",
+                },
+            });
+        });
         await page.route("**/api/payments/create-order", async (route) => {
             const headers = route.request().headers();
             orderIdempotencyKeys.push(headers["idempotency-key"] ?? "");
@@ -227,7 +237,7 @@ test.describe("Razorpay payment workflow & idempotency", () => {
 
         await page.goto("/en/pricing");
         await page
-            .getByRole("button", { name: /Upgrade to Pro — ₹1,499\/yr/i })
+            .getByRole("button", { name: /Start Pro Yearly — ₹1,499\/yr/i })
             .click();
 
         await expect(

@@ -148,10 +148,16 @@ test.describe("Free invoice watermark & Pro removal", () => {
         const res = await request.post("/api/invoice/generate?locale=en&hideWatermark=1", {
             data: SAMPLE_INVOICE,
         });
-        expect(res.status()).toBe(200);
-        expect(res.headers()["content-type"]).toContain("application/pdf");
-        const bytes = await res.body();
-        expect(bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
-        expect(bytes.byteLength).toBeGreaterThan(5000);
+        expect([200, 402]).toContain(res.status());
+        if (res.status() === 402) {
+            // Production default PDF_SERVER_MODE=pro_only offloads Free PDFs to client print.
+            const body = await res.json();
+            expect(body.code).toBe("client_pdf_required");
+        } else {
+            expect(res.headers()["content-type"]).toContain("application/pdf");
+            const bytes = await res.body();
+            expect(bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+            expect(bytes.byteLength).toBeGreaterThan(5000);
+        }
     });
 });

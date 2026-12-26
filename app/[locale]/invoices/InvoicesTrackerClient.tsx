@@ -1021,6 +1021,7 @@ export default function InvoicesTrackerClient() {
                                     <ToolDockButton
                                         icon={Archive}
                                         label="CA Zip Pack"
+                                        badge={!proActive ? "Pro" : undefined}
                                         iconTone="text-sky-600 dark:text-sky-400"
                                         disabled={savedInvoices.length === 0}
                                         onClick={() => setCaPackOpen(true)}

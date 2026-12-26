@@ -11,7 +11,14 @@ import {
     BrandProfileCreateSchema,
     BrandProfileUpdateSchema,
 } from "@/lib/schemas";
+import {
+    decryptObjectFields,
+    encryptObjectFields,
+} from "@/lib/server/fieldEncryption";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
+
+const ENCRYPTED_SENDER_KEYS = ["email", "phone"] as const;
+const ENCRYPTED_PAYMENT_KEYS = ["accountNumber", "upiId", "ifscCode"] as const;
 
 export type BrandCreatePayload = z.infer<typeof BrandProfileCreateSchema>;
 export type BrandUpdatePayload = z.infer<typeof BrandProfileUpdateSchema>;
@@ -53,11 +60,17 @@ function mapBrandRow(row: Record<string, unknown>): BrandProfile {
         logoDataUrl: rawLogo && isSafeRasterLogoDataUrl(rawLogo) ? rawLogo : null,
         sender:
             row.sender && typeof row.sender === "object"
-                ? (row.sender as BrandSender)
+                ? (decryptObjectFields(
+                      row.sender as Record<string, unknown>,
+                      ENCRYPTED_SENDER_KEYS
+                  ) as BrandSender)
                 : {},
         paymentInformation:
             row.payment_information && typeof row.payment_information === "object"
-                ? (row.payment_information as BrandPaymentInfo)
+                ? (decryptObjectFields(
+                      row.payment_information as Record<string, unknown>,
+                      ENCRYPTED_PAYMENT_KEYS
+                  ) as BrandPaymentInfo)
                 : {},
         defaultDocumentType:
             row.default_document_type === "bill_of_supply"
@@ -167,8 +180,14 @@ export async function createBrandForUser(
             name: payload.name.trim(),
             is_default: false,
             logo_data_url: cleanLogo,
-            sender: payload.sender ?? {},
-            payment_information: payload.paymentInformation ?? {},
+            sender: encryptObjectFields(
+                (payload.sender ?? {}) as Record<string, unknown>,
+                ENCRYPTED_SENDER_KEYS
+            ),
+            payment_information: encryptObjectFields(
+                (payload.paymentInformation ?? {}) as Record<string, unknown>,
+                ENCRYPTED_PAYMENT_KEYS
+            ),
             default_document_type: payload.defaultDocumentType ?? "tax_invoice",
             invoice_prefix: (payload.invoicePrefix ?? "INV").trim().toUpperCase(),
         })
@@ -237,9 +256,17 @@ export async function updateBrandForUser(
         }
         patch.logo_data_url = cleanLogo;
     }
-    if (payload.sender !== undefined) patch.sender = payload.sender;
+    if (payload.sender !== undefined) {
+        patch.sender = encryptObjectFields(
+            payload.sender as Record<string, unknown>,
+            ENCRYPTED_SENDER_KEYS
+        );
+    }
     if (payload.paymentInformation !== undefined) {
-        patch.payment_information = payload.paymentInformation;
+        patch.payment_information = encryptObjectFields(
+            payload.paymentInformation as Record<string, unknown>,
+            ENCRYPTED_PAYMENT_KEYS
+        );
     }
     if (payload.defaultDocumentType !== undefined) {
         patch.default_document_type = payload.defaultDocumentType;

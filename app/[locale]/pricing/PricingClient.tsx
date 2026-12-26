@@ -45,13 +45,12 @@ const CancelSubscriptionDialog = dynamic(
 type BillingCycle = "monthly" | "yearly";
 
 const FREE_FEATURES = [
-    "Zero login — no OTP, no spam calls",
-    "Unlimited GST & Non-GST PDF invoices",
-    "Dynamic UPI QR code inside every PDF",
-    "Auto CGST + SGST vs IGST calculation",
-    "1-click WhatsApp invoice sharing",
-    "Single CSV & JSON export",
-    "Saved AES-256 local business profile",
+    "No-login instant A4 PDF generation (subtle BillMint footer)",
+    "All 12 free /tools/* GST, TDS, Rent Receipt & QR utilities",
+    "Free Account: save logo/GSTIN & last 10 invoices",
+    "Basic Paid / Unpaid status tracking",
+    "Auto CGST + SGST vs IGST calculation & UPI QR",
+    "1-click WhatsApp invoice sharing & single CSV export",
 ];
 
 const PRO_FEATURES = [
@@ -117,6 +116,31 @@ export default function PricingClient() {
     const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
     const [cancelInitialMode, setCancelInitialMode] = useState<CancellationMode>("period_end");
     const [resuming, setResuming] = useState(false);
+    const [foundingStatus, setFoundingStatus] = useState<{
+        cap: number;
+        claimed: number;
+        remaining: number;
+        soldOut: boolean;
+    } | null>(null);
+
+    useEffect(() => {
+        let active = true;
+        fetch("/api/payments/founding-status")
+            .then((r) => r.json())
+            .then((data) => {
+                if (!active || !data?.ok) return;
+                setFoundingStatus({
+                    cap: Number(data.cap ?? 100),
+                    claimed: Number(data.claimed ?? 0),
+                    remaining: Number(data.remaining ?? 100),
+                    soldOut: Boolean(data.soldOut),
+                });
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, []);
 
     useEffect(() => {
         setCancelDialogOpen(false);
@@ -573,7 +597,7 @@ export default function PricingClient() {
                                 >
                                     Yearly
                                     <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-foreground">
-                                        Save 37%
+                                        Save 37% · UPI AutoPay
                                     </span>
                                 </button>
                             </div>
@@ -617,7 +641,7 @@ export default function PricingClient() {
                             {/* Pro (Recommended) */}
                             <section className="relative flex flex-col rounded-lg border-2 border-emerald-600 bg-card p-7 shadow-lg dark:border-emerald-500">
                                 <span className="absolute -top-3 left-6 rounded-md bg-emerald-700 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-white dark:bg-emerald-600">
-                                    {tier === "pro" ? "Current Plan" : "Recommended"}
+                                    {tier === "pro" ? "Current Plan" : cycle === "yearly" ? "Best Value · Save 37%" : "Recommended"}
                                 </span>
 
                                 <div>
@@ -660,8 +684,9 @@ export default function PricingClient() {
                                         }
                                         className="w-full"
                                     >
-                                        Upgrade to Pro — {proPrice}
-                                        {proSuffix}
+                                        {cycle === "yearly"
+                                            ? "Start Pro Yearly — ₹1,499/yr"
+                                            : "Start Pro Monthly — ₹199/mo"}
                                     </Button>
                                     <button
                                         type="button"
@@ -743,7 +768,11 @@ export default function PricingClient() {
                         <div className="mt-8 rounded-lg border border-border bg-slate-900 p-6 text-slate-100 shadow-card md:flex md:items-center md:justify-between dark:border-slate-700">
                             <div>
                                 <Badge variant="secondary" className="bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20">
-                                    First 100 freelancers
+                                    {foundingStatus
+                                        ? foundingStatus.soldOut
+                                            ? `Sold Out (All ${foundingStatus.cap} claimed)`
+                                            : `Capped at ${foundingStatus.cap} · ${foundingStatus.remaining} spots left`
+                                        : "Capped at 100 founding members"}
                                 </Badge>
                                 <h2 className="mt-2 text-2xl font-bold tracking-tight">
                                     Founding Lifetime —{" "}
@@ -764,11 +793,14 @@ export default function PricingClient() {
                                 <Button
                                     type="button"
                                     variant="brand"
+                                    disabled={Boolean(foundingStatus?.soldOut)}
                                     onClick={() =>
                                         openCheckout("founding_lifetime", "one_time")
                                     }
                                 >
-                                    Buy Founding Lifetime — ₹2,499
+                                    {foundingStatus?.soldOut
+                                        ? "Founding Offer Sold Out"
+                                        : "Claim Founding Lifetime — ₹2,499"}
                                 </Button>
                                 <Button
                                     type="button"

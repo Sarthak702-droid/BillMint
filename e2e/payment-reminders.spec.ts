@@ -237,6 +237,7 @@ test.describe("Auto WhatsApp & email payment reminders (Step 6)", () => {
         await expect(dialog.getByText("Auto Payment Reminders")).toBeVisible();
 
         await dialog.getByLabel("Enable Daily Auto Reminders").click();
+        await dialog.getByTestId("reminders-consent-checkbox").check();
         await dialog.getByLabel("Optional Note Appended to Reminders").fill(
             "Please share UTR after payment."
         );

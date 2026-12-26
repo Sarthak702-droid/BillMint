@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 
 // Client component
 import UpiQrGeneratorClient from "./UpiQrGeneratorClient";
+import { ToolJsonLd } from "@/app/components/tools/ToolShell";
+import { getToolBySlug } from "@/lib/tools/catalog";
 
 // SEO
 import { languageAlternates, ROOTKEYWORDS } from "@/lib/seo";
@@ -57,5 +59,11 @@ export default async function UpiQrGeneratorPage(props: {
 }) {
     const { locale } = await props.params;
     setRequestLocale(locale);
-    return <UpiQrGeneratorClient locale={locale} />;
+    const tool = getToolBySlug("upi-qr-generator");
+    return (
+        <>
+            {tool && <ToolJsonLd locale={locale} tool={tool} />}
+            <UpiQrGeneratorClient locale={locale} />
+        </>
+    );
 }

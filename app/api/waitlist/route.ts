@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod/v3";
 
+import { PRIVACY_NOTICE_VERSION } from "@/lib/legal";
+import { recordConsentLog } from "@/lib/server/consentStore";
+import { maskEmail } from "@/lib/server/fieldEncryption";
 import { checkRateLimit, getClientKey, rateLimitResponse } from "@/lib/server/rateLimit";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import { parseJsonBody } from "@/lib/server/validateRequest";
@@ -13,14 +16,13 @@ const WaitlistPayloadSchema = z.object({
   email: z.string().trim().email("Please enter a valid email address").max(160),
   plan: z.string().trim().max(64).optional(),
   feature: z.string().trim().max(120).optional(),
+  consentAccepted: z.literal(true, {
+    errorMap: () => ({
+      message: "Please accept the Privacy Notice consent checkbox to join the waitlist.",
+    }),
+  }),
+  noticeVersion: z.string().trim().min(1).max(40).optional(),
 });
-
-const redactEmail = (email: string): string => {
-  const [local, domain] = email.split("@");
-  if (!domain) return "***";
-  const prefix = local.slice(0, 1);
-  return `${prefix}***@${domain}`;
-};
 
 export async function POST(req: NextRequest) {
   const limited = await checkRateLimit(
@@ -42,6 +44,7 @@ export async function POST(req: NextRequest) {
   const email = parsed.data.email.toLowerCase();
   const plan = parsed.data.plan ?? null;
   const feature = parsed.data.feature ?? null;
+  const noticeVersion = parsed.data.noticeVersion ?? PRIVACY_NOTICE_VERSION;
 
   const supabase = getSupabaseAdmin();
   if (supabase) {
@@ -65,15 +68,38 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({ ok: true, persisted: true }, { status: 200 });
+    // Record verifiable DPDP Rule 3 consent proof (hashed email only, no raw PII).
+    void recordConsentLog({
+      email,
+      purpose: "waitlist_marketing",
+      action: "granted",
+      accepted: true,
+      noticeVersion,
+      source: "waitlist_modal",
+      req,
+      metadata: {
+        plan: plan ?? null,
+        feature: feature ?? null,
+      },
+    });
+
+    return NextResponse.json(
+      { ok: true, persisted: true, noticeVersion },
+      { status: 200 }
+    );
   }
 
   console.info("[billmint:waitlist]", {
-    email: redactEmail(email),
+    email: maskEmail(email),
     plan,
     feature,
+    noticeVersion,
+    consentAccepted: true,
     ts: new Date().toISOString(),
   });
 
-  return NextResponse.json({ ok: true, persisted: false }, { status: 200 });
+  return NextResponse.json(
+    { ok: true, persisted: false, noticeVersion },
+    { status: 200 }
+  );
 }

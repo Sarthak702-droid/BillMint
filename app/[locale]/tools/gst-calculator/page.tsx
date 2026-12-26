@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 
 // Client component
 import GstCalculatorClient from "./GstCalculatorClient";
+import { ToolJsonLd } from "@/app/components/tools/ToolShell";
+import { getToolBySlug } from "@/lib/tools/catalog";
 
 // SEO
 import { languageAlternates, ROOTKEYWORDS } from "@/lib/seo";
@@ -54,5 +56,11 @@ export default async function GstCalculatorPage(props: {
 }) {
     const { locale } = await props.params;
     setRequestLocale(locale);
-    return <GstCalculatorClient locale={locale} />;
+    const tool = getToolBySlug("gst-calculator");
+    return (
+        <>
+            {tool && <ToolJsonLd locale={locale} tool={tool} />}
+            <GstCalculatorClient locale={locale} />
+        </>
+    );
 }

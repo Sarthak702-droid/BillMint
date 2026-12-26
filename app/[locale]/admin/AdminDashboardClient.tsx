@@ -30,6 +30,7 @@ import {
 import { Link } from "@/i18n/navigation";
 import ErrorBoundary from "@/app/components/reusables/ErrorBoundary";
 import ExpiryNoticeCard from "@/app/components/layout/ExpiryNoticeCard";
+import DataPrivacyLoader from "@/app/components/modals/account/DataPrivacyLoader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -974,6 +975,9 @@ function AdminDashboardInner() {
                         </section>
                     </div>
                 </div>
+
+                {/* DPDP Rule 11: Self-serve Export, Consent History & Hard Delete */}
+                <DataPrivacyLoader />
             </div>
 
             <ProModal

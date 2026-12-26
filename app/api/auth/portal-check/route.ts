@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { PortalCheckSchema } from "@/lib/schemas";
+import { PRIVACY_NOTICE_VERSION } from "@/lib/legal";
 import { recordAuditLog } from "@/lib/server/auditLog";
+import { recordConsentLog } from "@/lib/server/consentStore";
+import { hashIpForLog } from "@/lib/server/fieldEncryption";
+import { emitSecurityAlert } from "@/lib/server/securityAlert";
 import {
     buildRateLimitHeaders,
     checkCompositeRateLimit,
@@ -77,6 +81,14 @@ export async function POST(req: NextRequest) {
             req,
             metadata: { requestedPortal, actualPortal },
         });
+        void emitSecurityAlert({
+            code: "PORTAL_ESCALATION_BLOCKED",
+            severity: "medium",
+            message: "Team user attempted to enter Admin portal.",
+            route: "/api/auth/portal-check",
+            actorUserId: entitlement.user.id,
+            ipHash: hashIpForLog(ip),
+        });
 
         return NextResponse.json(
             {
@@ -110,6 +122,16 @@ export async function POST(req: NextRequest) {
         status: "allowed",
         req,
         metadata: { requestedPortal, actualPortal, roleMismatch },
+    });
+    void recordConsentLog({
+        userId: entitlement.user.id,
+        email: entitlement.user.email,
+        purpose: "account_auth",
+        action: "granted",
+        accepted: true,
+        noticeVersion: PRIVACY_NOTICE_VERSION,
+        source: "portal_check",
+        req,
     });
 
     const redirectTo = actualPortal === "admin" ? "/admin" : "/invoices";

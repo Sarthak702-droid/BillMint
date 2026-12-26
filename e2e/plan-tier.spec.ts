@@ -13,6 +13,7 @@ test.describe("Plan Tier Enforcement & License Binding (Step 3)", () => {
         expect(entitlement.tier).toBe("free");
         expect(entitlement.capabilities).toMatchObject({
             remove_watermark: false,
+            ca_pack: false,
             cloud_sync: false,
             recurring_invoices: false,
             auto_reminders: false,
@@ -93,7 +94,7 @@ test.describe("Plan Tier Enforcement & License Binding (Step 3)", () => {
                     capabilities: {
                         remove_watermark: effectiveTier !== "free",
                         payment_tracker: true,
-                        ca_pack: true,
+                        ca_pack: effectiveTier !== "free",
                         cloud_sync: effectiveTier !== "free",
                         recurring_invoices: effectiveTier !== "free",
                         auto_reminders: effectiveTier !== "free",

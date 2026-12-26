@@ -171,7 +171,7 @@ export default function FinalPdf() {
                 <ProModal
                     open={proModalOpen}
                     onOpenChange={setProModalOpen}
-                    defaultPlan="founding_lifetime"
+                    defaultPlan="pro_yearly"
                 />
             )}
 

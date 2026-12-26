@@ -17,7 +17,9 @@ import {
 } from "lucide-react";
 
 // Auth
+import { Link } from "@/i18n/navigation";
 import { signIn, signOut, useSession } from "@/lib/auth-client";
+import { PRIVACY_NOTICE_VERSION } from "@/lib/legal";
 
 // Pricing & Razorpay
 import {
@@ -183,6 +185,7 @@ export default function ProModal({
     const [feature, setFeature] = useState(defaultFeature);
     const [submitting, setSubmitting] = useState(false);
     const [waitlistDone, setWaitlistDone] = useState(false);
+    const [waitlistConsent, setWaitlistConsent] = useState(false);
 
     const [licenseKey, setLicenseKey] = useState("");
     const [activating, setActivating] = useState(false);
@@ -488,6 +491,138 @@ export default function ProModal({
         return false;
     };
 
+    const startSubscriptionCheckout = async (
+        idempotencyKey: string,
+        RazorpayCtor: Awaited<ReturnType<typeof loadRazorpayCheckout>>
+    ): Promise<"handled" | "fallback"> => {
+        if (!currentUserId || offer.billingCycle === "one_time") return "fallback";
+        const subRes = await fetch("/api/payments/create-subscription", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Idempotency-Key": idempotencyKey,
+                "x-billmint-user-id": currentUserId,
+            },
+            body: JSON.stringify({
+                plan: checkoutPlan,
+                billingCycle: offer.billingCycle,
+            }),
+        });
+
+        const subJson = (await subRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            code?: string;
+            error?: string;
+            subscription?: { id: string; razorpaySubscriptionId: string };
+            checkout?: {
+                keyId: string;
+                mode: "test" | "live";
+                razorpaySubscriptionId: string;
+                planLabel: string;
+                description: string;
+                prefill?: { name?: string; email?: string };
+            };
+        };
+
+        // Graceful fallback to one-time order checkout when Razorpay Plan IDs
+        // are not yet configured in environment variables.
+        if (subRes.status === 501 || subJson.code === "subscriptions_not_configured") {
+            return "fallback";
+        }
+
+        if (!subRes.ok || !subJson.ok || !subJson.checkout) {
+            if (activeUserIdRef.current !== currentUserId) return "handled";
+            setCheckoutError(
+                subJson.error ?? "Could not start recurring subscription checkout."
+            );
+            setCheckoutPhase("failed");
+            return "handled";
+        }
+
+        if (activeUserIdRef.current !== currentUserId) return "handled";
+        const { checkout } = subJson;
+        setCheckoutMode(checkout.mode);
+        setCheckoutPhase("awaiting_checkout");
+
+        let settled = false;
+        const rzp = new RazorpayCtor({
+            key: checkout.keyId,
+            name: "BillMint",
+            description: checkout.planLabel,
+            subscription_id: checkout.razorpaySubscriptionId,
+            prefill: {
+                name: checkout.prefill?.name ?? session?.user?.name ?? "",
+                email: checkout.prefill?.email ?? session?.user?.email ?? "",
+            },
+            notes: {
+                plan: checkoutPlan,
+                billingCycle: offer.billingCycle,
+            },
+            theme: { color: "#047857" },
+            modal: {
+                confirm_close: true,
+                ondismiss: () => {
+                    if (!settled && activeUserIdRef.current === currentUserId) {
+                        setCheckoutPhase("cancelled");
+                        setCheckoutError(null);
+                    }
+                },
+            },
+            handler: (paymentResp) => {
+                settled = true;
+                if (activeUserIdRef.current !== currentUserId) return;
+                setCheckoutPhase("verifying");
+                void (async () => {
+                    try {
+                        const verifyRes = await fetch("/api/payments/verify-subscription", {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json",
+                                "x-billmint-user-id": currentUserId,
+                            },
+                            body: JSON.stringify({
+                                razorpay_subscription_id:
+                                    paymentResp.razorpay_subscription_id ??
+                                    checkout.razorpaySubscriptionId,
+                                razorpay_payment_id: paymentResp.razorpay_payment_id,
+                                razorpay_signature: paymentResp.razorpay_signature,
+                            }),
+                        });
+                        const verifyJson = (await verifyRes
+                            .json()
+                            .catch(() => ({}))) as VerifyPaymentApiResponse;
+                        if (!verifyRes.ok || !verifyJson.ok) {
+                            if (activeUserIdRef.current !== currentUserId) return;
+                            setCheckoutError(
+                                verifyJson.error ??
+                                    "Mandate approved, verification pending. Please refresh in a moment."
+                            );
+                            setCheckoutPhase("failed");
+                            return;
+                        }
+                        await applyPaidEntitlement(verifyJson, currentUserId);
+                    } catch {
+                        if (activeUserIdRef.current !== currentUserId) return;
+                        setCheckoutError(
+                            "Network error while verifying subscription. Please reopen to confirm status."
+                        );
+                        setCheckoutPhase("failed");
+                    }
+                })();
+            },
+        });
+        rzp.on("payment.failed", (failResp) => {
+            settled = true;
+            if (activeUserIdRef.current !== currentUserId) return;
+            setCheckoutError(
+                failResp?.error?.description ?? "Recurring payment failed. Please retry."
+            );
+            setCheckoutPhase("failed");
+        });
+        rzp.open();
+        return "handled";
+    };
+
     const handleStartCheckout = async (forceFreshKey = false) => {
         if (!currentUserId || inFlightPayRef.current || reconcilingRef.current) return;
         inFlightPayRef.current = true;
@@ -499,7 +634,13 @@ export default function ProModal({
             : getOrCreateOrderIdempotencyKey(currentUserId, checkoutPlan, offer.billingCycle);
 
         try {
-            const [orderRes, RazorpayCtor] = await Promise.all([
+            const RazorpayCtor = await loadRazorpayCheckout();
+            if (offer.billingCycle !== "one_time") {
+                const subOutcome = await startSubscriptionCheckout(idempotencyKey, RazorpayCtor);
+                if (subOutcome === "handled") return;
+            }
+
+            const [orderRes] = await Promise.all([
                 fetch("/api/payments/create-order", {
                     method: "POST",
                     headers: {
@@ -512,7 +653,6 @@ export default function ProModal({
                         billingCycle: offer.billingCycle,
                     }),
                 }),
-                loadRazorpayCheckout(),
             ]);
 
             const orderJson = (await orderRes.json().catch(() => ({}))) as CreateOrderApiResponse;
@@ -685,6 +825,14 @@ export default function ProModal({
             });
             return;
         }
+        if (!waitlistConsent) {
+            toast({
+                variant: "destructive",
+                title: "Consent required",
+                description: "Please tick the privacy consent box before joining the waitlist.",
+            });
+            return;
+        }
 
         setSubmitting(true);
         try {
@@ -696,6 +844,8 @@ export default function ProModal({
                     email: trimmed,
                     plan: defaultPlan,
                     feature,
+                    consentAccepted: true,
+                    noticeVersion: PRIVACY_NOTICE_VERSION,
                 }),
             });
 
@@ -1237,10 +1387,31 @@ export default function ProModal({
                                             </Select>
                                         </div>
 
+                                        <label className="flex cursor-pointer items-start gap-2 rounded-md border border-border bg-muted/40 p-2.5 text-[11px] leading-relaxed text-muted-foreground">
+                                            <input
+                                                type="checkbox"
+                                                className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-border accent-emerald-600"
+                                                checked={waitlistConsent}
+                                                onChange={(e) => setWaitlistConsent(e.target.checked)}
+                                                data-testid="waitlist-consent-checkbox"
+                                            />
+                                            <span>
+                                                I agree to receive BillMint Pro early-access emails at
+                                                this address. I can withdraw consent or delete my data
+                                                anytime.{" "}
+                                                <Link
+                                                    href="/privacy"
+                                                    className="font-medium text-emerald-700 underline underline-offset-2 dark:text-emerald-400"
+                                                >
+                                                    Privacy Notice
+                                                </Link>
+                                            </span>
+                                        </label>
+
                                         <Button
                                             type="submit"
                                             variant="brand"
-                                            disabled={submitting}
+                                            disabled={submitting || !waitlistConsent}
                                             className="w-full"
                                         >
                                             {submitting ? (

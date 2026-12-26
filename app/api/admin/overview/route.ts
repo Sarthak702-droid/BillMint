@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { listAuditLogsForWorkspace } from "@/lib/server/auditLog";
+import { listAuditLogsForWorkspace, recordAuditLog } from "@/lib/server/auditLog";
+import { hashIpForLog } from "@/lib/server/fieldEncryption";
+import { emitSecurityAlert } from "@/lib/server/securityAlert";
 import { listPaymentOrdersForUser } from "@/lib/server/paymentStore";
 import {
     buildRateLimitHeaders,
@@ -55,6 +57,23 @@ export async function GET(req: NextRequest) {
     if (!userLimit.allowed) return rateLimitResponse(userLimit);
 
     if (entitlement.portalRole !== "admin" || !entitlement.canManageBilling) {
+        void recordAuditLog({
+            workspaceOwnerId: entitlement.workspaceOwnerId ?? entitlement.user.id,
+            actorUserId: entitlement.user.id,
+            actorRole: entitlement.workspaceRole,
+            action: "admin.overview_denied",
+            resource: "/api/admin/overview",
+            status: "denied",
+            req,
+        });
+        void emitSecurityAlert({
+            code: "ADMIN_OVERVIEW_DENIED",
+            severity: "medium",
+            message: "Non-admin user attempted to access /api/admin/overview.",
+            route: "/api/admin/overview",
+            actorUserId: entitlement.user.id,
+            ipHash: hashIpForLog(ip),
+        });
         return NextResponse.json(
             {
                 ok: false,
@@ -85,6 +104,16 @@ export async function GET(req: NextRequest) {
         teamRes && teamRes.ok ? teamRes.members : [];
     const recentOrders =
         ordersRes.ok ? ordersRes.orders.slice(0, 10) : [];
+
+    void recordAuditLog({
+        workspaceOwnerId: ownerId,
+        actorUserId: entitlement.user.id,
+        actorRole: entitlement.workspaceRole,
+        action: "admin.overview_accessed",
+        resource: "/api/admin/overview",
+        status: "allowed",
+        req,
+    });
 
     return NextResponse.json(
         {

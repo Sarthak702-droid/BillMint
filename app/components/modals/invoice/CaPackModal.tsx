@@ -10,8 +10,10 @@ import {
     FileSpreadsheet,
     FileText,
     Loader2,
+    Lock,
 } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
     Dialog,
@@ -178,6 +180,11 @@ export default function CaPackModal({
             : basePeriodLabel;
 
     const handleDownloadBatch = async () => {
+        if (!proActive) {
+            onOpenChange(false);
+            onOpenProModal?.();
+            return;
+        }
         if (exportInvoices.length === 0) return;
         const controller = new AbortController();
         abortControllerRef.current = controller;
@@ -216,6 +223,11 @@ export default function CaPackModal({
     };
 
     const handleDownloadAllBatches = async () => {
+        if (!proActive) {
+            onOpenChange(false);
+            onOpenProModal?.();
+            return;
+        }
         if (batches.length === 0) return;
         const controller = new AbortController();
         abortControllerRef.current = controller;
@@ -274,6 +286,15 @@ export default function CaPackModal({
                     <DialogTitle className="flex items-center gap-2">
                         <Archive className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                         Monthly CA Zip Pack
+                        {!proActive && (
+                            <Badge
+                                variant="secondary"
+                                className="ml-1 inline-flex items-center gap-1 bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300"
+                            >
+                                <Crown className="h-3 w-3" />
+                                Pro
+                            </Badge>
+                        )}
                     </DialogTitle>
                     <DialogDescription>
                         Download a ready-to-file ZIP archive containing every
@@ -379,13 +400,13 @@ export default function CaPackModal({
                         </div>
                     )}
 
-                    {/* Pack Preview */}
-                    <div className="rounded-xl border border-border bg-card p-4 text-sm">
+                    {/* Pack Preview (visible to Free users as an iLovePDF-style preview!) */}
+                    <div className="relative overflow-hidden rounded-xl border border-border bg-card p-4 text-sm">
                         <div className="flex items-center justify-between">
                             <span className="font-medium text-foreground">
                                 {totalBatches > 1
                                     ? `Invoices in Batch ${safeBatchIndex + 1}`
-                                    : "Selected Invoices"}
+                                    : "Ready-to-File Preview"}
                             </span>
                             <span className="font-semibold tabular-nums text-foreground">
                                 {batchCount}
@@ -425,7 +446,7 @@ export default function CaPackModal({
                                 <FileText className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                                 <span>
                                     <code>pdfs/*.pdf</code> — {batchCount}{" "}
-                                    ready-to-archive invoice PDF
+                                    watermark-free invoice PDF
                                     {batchCount === 1 ? "" : "s"}
                                 </span>
                             </li>
@@ -439,41 +460,42 @@ export default function CaPackModal({
                             <li className="flex items-center gap-2">
                                 <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                                 <span>
-                                    <code>invoice-register.csv</code> &{" "}
+                                    <code>invoice-register.csv</code> &amp;{" "}
                                     <code>manifest.json</code>
                                 </span>
                             </li>
                         </ul>
+
+                        {!proActive && (
+                            <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/90 p-2.5 text-xs text-amber-950 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200">
+                                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
+                                <p>
+                                    Your monthly pack of{" "}
+                                    <strong>
+                                        {batchCount} invoice
+                                        {batchCount === 1 ? "" : "s"}
+                                    </strong>{" "}
+                                    is ready to package. Upgrade to{" "}
+                                    <strong>BillMint Pro</strong> (₹1,499/yr —
+                                    save 37%) to download watermark-free ZIP
+                                    packs and GSTR-ready CSVs in one click.
+                                </p>
+                            </div>
+                        )}
                     </div>
 
-                    {/* Watermark status note */}
+                    {/* Status row */}
                     <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-xs">
                         {proActive ? (
                             <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
                                 <CheckCircle2 className="h-3.5 w-3.5" />
-                                Pro active — PDFs export without BillMint footer
+                                Pro active — watermark-free CA Zip Pack unlocked
                             </span>
                         ) : (
-                            <>
-                                <span className="text-muted-foreground">
-                                    PDFs include BillMint Free Plan watermark on Free.
-                                </span>
-                                {onOpenProModal && (
-                                    <button
-                                        type="button"
-                                        disabled={downloading}
-                                        onClick={() => {
-                                            if (downloading) return;
-                                            onOpenChange(false);
-                                            onOpenProModal();
-                                        }}
-                                        className="inline-flex shrink-0 items-center gap-1 font-semibold text-emerald-700 hover:underline disabled:pointer-events-none disabled:opacity-50 dark:text-emerald-400"
-                                    >
-                                        <Crown className="h-3 w-3" />
-                                        Remove
-                                    </button>
-                                )}
-                            </>
+                            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                                <Lock className="h-3.5 w-3.5" />
+                                Single CSV/JSON export stays free on Invoices page
+                            </span>
                         )}
                     </div>
                 </div>
@@ -485,38 +507,59 @@ export default function CaPackModal({
                         onClick={() => onOpenChange(false)}
                         disabled={downloading}
                     >
-                        Cancel
+                        {proActive ? "Cancel" : "Close"}
                     </Button>
-                    {totalBatches > 1 && (
+                    {proActive ? (
+                        <>
+                            {totalBatches > 1 && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() =>
+                                        void handleDownloadAllBatches()
+                                    }
+                                    disabled={
+                                        downloading ||
+                                        chosenInvoices.length === 0
+                                    }
+                                >
+                                    Download All {totalBatches} Batches
+                                </Button>
+                            )}
+                            <Button
+                                type="button"
+                                variant="brand"
+                                onClick={() => void handleDownloadBatch()}
+                                disabled={downloading || batchCount === 0}
+                            >
+                                {downloading ? (
+                                    <>
+                                        <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                                        Building Zip...
+                                    </>
+                                ) : (
+                                    <>
+                                        <Download className="mr-1.5 h-4 w-4" />
+                                        {totalBatches > 1
+                                            ? `Download Batch ${safeBatchIndex + 1}`
+                                            : "Download CA Zip Pack"}
+                                    </>
+                                )}
+                            </Button>
+                        </>
+                    ) : (
                         <Button
                             type="button"
-                            variant="outline"
-                            onClick={() => void handleDownloadAllBatches()}
-                            disabled={downloading || chosenInvoices.length === 0}
+                            variant="brand"
+                            onClick={() => {
+                                onOpenChange(false);
+                                onOpenProModal?.();
+                            }}
                         >
-                            Download All {totalBatches} Batches
+                            <Crown className="mr-1.5 h-4 w-4" />
+                            Unlock CA Pack — ₹1,499/yr
                         </Button>
                     )}
-                    <Button
-                        type="button"
-                        variant="brand"
-                        onClick={() => void handleDownloadBatch()}
-                        disabled={downloading || batchCount === 0}
-                    >
-                        {downloading ? (
-                            <>
-                                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                                Building Zip...
-                            </>
-                        ) : (
-                            <>
-                                <Download className="mr-1.5 h-4 w-4" />
-                                {totalBatches > 1
-                                    ? `Download Batch ${safeBatchIndex + 1}`
-                                    : "Download CA Zip Pack"}
-                            </>
-                        )}
-                    </Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>

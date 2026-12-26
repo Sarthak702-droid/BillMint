@@ -2,42 +2,20 @@ import type { Metadata } from "next";
 import { setRequestLocale } from "next-intl/server";
 
 import PricingClient from "./PricingClient";
-import { languageAlternates, ROOTKEYWORDS } from "@/lib/seo";
-import { BASE_URL } from "@/lib/variables";
+import { buildPageMetadata, buildPricingJsonLd } from "@/lib/seo";
 
 export async function generateMetadata(props: {
     params: Promise<{ locale: string }>;
 }): Promise<Metadata> {
     const { locale } = await props.params;
 
-    const title = "Pricing — BillMint GST & UPI Invoice Generator";
-    const description =
-        "Free forever for unlimited GST & Non-GST PDF invoices with dynamic UPI QR codes. Upgrade to Pro for Cloud Sync, Auto Reminders, and Monthly CA Packs.";
-
-    const languages = Object.fromEntries(
-        Object.entries(languageAlternates()).map(([lang, path]) => [
-            lang,
-            `${path}/pricing`,
-        ])
-    );
-
-    return {
-        metadataBase: new URL(BASE_URL),
-        title,
-        description,
-        keywords: ROOTKEYWORDS,
-        robots: { index: true, follow: true },
-        alternates: { canonical: `/${locale}/pricing`, languages },
-        openGraph: {
-            type: "website",
-            siteName: "BillMint",
-            title,
-            description,
-            url: `/${locale}/pricing`,
-            locale,
-        },
-        twitter: { card: "summary_large_image", title, description },
-    };
+    return buildPageMetadata({
+        locale,
+        pathSuffix: "/pricing",
+        title: "Pricing — BillMint GST & UPI Invoice Generator",
+        description:
+            "Free forever for instant GST & Non-GST PDF invoices with UPI QR codes. Upgrade to Pro (₹1,499/yr or ₹199/mo via UPI AutoPay) for Watermark Removal, Monthly CA GST Pack, Cloud Sync, and Auto Reminders.",
+    });
 }
 
 export default async function PricingPage(props: {
@@ -45,5 +23,17 @@ export default async function PricingPage(props: {
 }) {
     const { locale } = await props.params;
     setRequestLocale(locale);
-    return <PricingClient />;
+    const jsonLd = buildPricingJsonLd(locale);
+
+    return (
+        <>
+            <script
+                type="application/ld+json"
+                dangerouslySetInnerHTML={{
+                    __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
+                }}
+            />
+            <PricingClient />
+        </>
+    );
 }

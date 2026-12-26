@@ -128,6 +128,16 @@ test.describe("Subscription Lifecycle (Subscribe → Active → Cancel → Resum
             });
         });
 
+        await page.route("**/api/payments/create-subscription", async (route) => {
+            await route.fulfill({
+                status: 501,
+                json: {
+                    ok: false,
+                    code: "subscriptions_not_configured",
+                    error: "Recurring subscriptions are not configured.",
+                },
+            });
+        });
         await page.route("**/api/payments/create-order", async (route) => {
             orderCounter += 1;
             const body = route.request().postDataJSON() as { plan: "pro_yearly" | "pro_monthly"; billingCycle: string };
@@ -314,7 +324,7 @@ test.describe("Subscription Lifecycle (Subscribe → Active → Cancel → Resum
         // 1. Subscribe ("subscription lena") on /en/pricing
         await page.goto("/en/pricing");
         await expect(page.getByText(/Free to invoice/i)).toBeVisible();
-        await page.getByRole("button", { name: /Upgrade to Pro/i }).click();
+        await page.getByRole("button", { name: /Start Pro Yearly — ₹1,499\/yr/i }).click();
         await page.getByRole("button", { name: /Pay ₹1,499 Securely/i }).click();
         await expect(page.getByText(/Payment verified/i)).toBeVisible();
         await page.getByRole("button", { name: /Start Using Pro/i }).click();
@@ -351,7 +361,7 @@ test.describe("Subscription Lifecycle (Subscribe → Active → Cancel → Resum
         await page.goto("/en/pricing");
         await expect(page.getByText(/Free to invoice/i)).toBeVisible();
         await expect(page.getByTestId("subscription-expiry-banner")).toHaveCount(0);
-        await page.getByRole("button", { name: /Upgrade to Pro/i }).click();
+        await page.getByRole("button", { name: /Start Pro Yearly — ₹1,499\/yr/i }).click();
         await page.getByRole("button", { name: /Pay ₹1,499 Securely/i }).click();
         await expect(page.getByText(/Payment verified/i)).toBeVisible();
         await page.getByRole("button", { name: /Start Using Pro/i }).click();

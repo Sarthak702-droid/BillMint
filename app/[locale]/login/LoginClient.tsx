@@ -19,11 +19,11 @@ import {
     CardContent,
     CardDescription,
     CardHeader,
-    CardTitle,
 } from "@/components/ui/card";
 import { toast } from "@/components/ui/use-toast";
 import { Link, useRouter } from "@/i18n/navigation";
 import { signIn, signOut, useSession } from "@/lib/auth-client";
+import { PRIVACY_NOTICE_VERSION } from "@/lib/legal";
 import { syncEntitlementFromServer, type PortalRole } from "@/lib/proStore";
 
 type PortalCheckResponse = {
@@ -44,6 +44,7 @@ export default function LoginClient() {
 
     const [portal, setPortal] = useState<PortalRole>("admin");
     const [googleLoading, setGoogleLoading] = useState(false);
+    const [privacyConsent, setPrivacyConsent] = useState(false);
     const [verifying, setVerifying] = useState(false);
     const [verifyResult, setVerifyResult] = useState<PortalCheckResponse | null>(
         null
@@ -113,6 +114,14 @@ export default function LoginClient() {
     }, [session?.user?.id]);
 
     const handleGoogleSignIn = async () => {
+        if (!privacyConsent) {
+            toast({
+                variant: "destructive",
+                title: "Privacy consent required",
+                description: "Please review the Privacy Notice and tick the consent box before signing in.",
+            });
+            return;
+        }
         setGoogleLoading(true);
         try {
             const callback = new URL(window.location.href);
@@ -147,9 +156,9 @@ export default function LoginClient() {
                     <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                         BillMint Workspace Access
                     </p>
-                    <CardTitle className="mt-1 text-2xl font-semibold">
+                    <h1 className="mt-1 text-2xl font-semibold leading-none tracking-tight">
                         Sign in to your portal
-                    </CardTitle>
+                    </h1>
                     <CardDescription>
                         Select who you are below. Access &amp; billing rights are
                         strictly verified by the server.
@@ -298,10 +307,49 @@ export default function LoginClient() {
                                 <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                             </div>
                         ) : !session?.user ? (
+                            <div className="space-y-3">
+                                <div className="rounded-md border border-border bg-muted/40 p-3 text-[11px] leading-relaxed text-muted-foreground">
+                                    <p className="font-medium text-foreground">
+                                        Privacy Notice (v{PRIVACY_NOTICE_VERSION})
+                                    </p>
+                                    <p className="mt-1">
+                                        Sign-in collects your Google name, email, and
+                                        verification status to authenticate your workspace
+                                        and check entitlements. Stored securely in India
+                                        with zero ads or selling. Free-tier invoices stay
+                                        local on your device.
+                                    </p>
+                                    <label className="mt-2.5 flex cursor-pointer items-start gap-2 text-foreground">
+                                        <input
+                                            type="checkbox"
+                                            className="mt-0.5 h-3.5 w-3.5 rounded border-border accent-emerald-600"
+                                            checked={privacyConsent}
+                                            onChange={(e) => setPrivacyConsent(e.target.checked)}
+                                            data-testid="login-privacy-consent"
+                                        />
+                                        <span>
+                                            I have read the{" "}
+                                            <Link
+                                                href="/privacy"
+                                                className="font-medium text-emerald-700 underline underline-offset-2 dark:text-emerald-400"
+                                            >
+                                                Privacy Notice
+                                            </Link>{" "}
+                                            and{" "}
+                                            <Link
+                                                href="/terms"
+                                                className="font-medium text-emerald-700 underline underline-offset-2 dark:text-emerald-400"
+                                            >
+                                                Terms
+                                            </Link>{" "}
+                                            and consent to this processing.
+                                        </span>
+                                    </label>
+                                </div>
                             <Button
                                 type="button"
                                 variant="brand"
-                                disabled={googleLoading}
+                                disabled={googleLoading || !privacyConsent}
                                 onClick={() => void handleGoogleSignIn()}
                                 className="h-10 w-full gap-2.5 text-sm font-medium"
                             >
@@ -316,6 +364,7 @@ export default function LoginClient() {
                                     ? "Opening Google…"
                                     : `Continue as ${portal === "admin" ? "Admin" : "User"} with Google`}
                             </Button>
+                            </div>
                         ) : (
                             <div className="space-y-3">
                                 <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs dark:border-emerald-900 dark:bg-emerald-950/40">

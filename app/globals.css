@@ -218,4 +218,61 @@
     background-color: transparent !important;
     cursor: default !important;
   }
+
+  /* Isolate standalone printable A4 documents (invoice preview & /tools/* builders) */
+  body:has(.billmint-print-sheet) * {
+    visibility: hidden;
+  }
+
+  body:has(.billmint-print-sheet) .billmint-print-sheet,
+  body:has(.billmint-print-sheet) .billmint-print-sheet * {
+    visibility: visible;
+  }
+
+  body:has(.billmint-print-sheet) .container,
+  body:has(.billmint-print-sheet) main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+
+  body:has(.billmint-print-sheet) .billmint-print-sheet {
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 12mm !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+  }
+
+  /* Isolate .invoice-live-preview when Free users export via browser Save-as-PDF */
+  body:has(.invoice-live-preview) * {
+    visibility: hidden;
+  }
+
+  body:has(.invoice-live-preview) .invoice-live-preview,
+  body:has(.invoice-live-preview) .invoice-live-preview * {
+    visibility: visible;
+  }
+
+  body:has(.invoice-live-preview) .invoice-live-preview {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    transform: none !important;
+    background: #ffffff !important;
+  }
+
+  .print-break-inside-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }

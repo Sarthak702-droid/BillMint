@@ -1,22 +1,27 @@
 import type { MetadataRoute } from "next";
 
 import { languageAlternates, localePath } from "@/lib/seo";
+import { TOOL_CATALOG } from "@/lib/tools/catalog";
 import { BASE_URL, LOCALES } from "@/lib/variables";
 
 /**
- * One entry per locale, each carrying the full hreflang set.
- *
- * There was no sitemap at all, and `app/robots.txt` had no `Sitemap:` line to
- * point at one, so the eighteen locale pages had to be discovered by crawling.
+ * Full SEO sitemap generated from the single source of truth (`TOOL_CATALOG`),
+ * covering the main builder, pricing, guide, all zero-login /tools/* SEO
+ * magnets, and Razorpay KYC / DPDP legal pages — with full hreflang alternates.
  */
 export default function sitemap(): MetadataRoute.Sitemap {
     const languages = languageAlternates();
     const lastModified = new Date();
 
-    const entry = (path: string, priority: number, suffix = "") => ({
+    const entry = (
+        path: string,
+        priority: number,
+        suffix = "",
+        changeFrequency: MetadataRoute.Sitemap[number]["changeFrequency"] = "weekly"
+    ) => ({
         url: `${BASE_URL}${path}${suffix}`,
         lastModified,
-        changeFrequency: "weekly" as const,
+        changeFrequency,
         priority,
         alternates: {
             languages: Object.fromEntries(
@@ -28,9 +33,24 @@ export default function sitemap(): MetadataRoute.Sitemap {
         },
     });
 
-    return LOCALES.flatMap(({ code }) => [
-        entry(localePath(code), code === "en" ? 1 : 0.8),
-        // The long-form copy, its own indexable page since round 4.
-        entry(localePath(code), code === "en" ? 0.7 : 0.6, "/guide"),
-    ]);
+    return LOCALES.flatMap(({ code }) => {
+        const base = localePath(code);
+        const localeBoost = code === "en" ? 0 : -0.1;
+        const p = (val: number) => Math.max(0.1, Number((val + localeBoost).toFixed(2)));
+
+        return [
+            entry(base, p(1.0), "", "weekly"),
+            entry(base, p(0.9), "/pricing", "weekly"),
+            entry(base, p(0.9), "/tools", "weekly"),
+            ...TOOL_CATALOG.map((tool) =>
+                entry(base, p(tool.priority), `/tools/${tool.slug}`, "monthly")
+            ),
+            entry(base, p(0.75), "/guide", "monthly"),
+            // Legal & DPDP Rules, 2025 / Razorpay live review pages
+            entry(base, p(0.5), "/privacy", "monthly"),
+            entry(base, p(0.4), "/terms", "monthly"),
+            entry(base, p(0.4), "/refund-policy", "monthly"),
+            entry(base, p(0.5), "/contact", "monthly"),
+        ];
+    });
 }

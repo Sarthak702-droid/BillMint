@@ -24,16 +24,12 @@ function badRequest(message: string, status = 400): ValidationFailure {
 
 /**
  * Reads a JSON body with a size cap and validates it against `schema`.
- *
- * The route handlers previously did `const body: InvoiceType = await
- * req.json()` — a TypeScript annotation that is erased at runtime, so
- * `InvoiceSchema` only ever ran in the browser and was bypassed by any direct
- * request to the API.
  */
 export async function parseJsonBody<S extends ZodTypeAny>(
     req: NextRequest,
     schema: S,
-    maxBytes: number = MAX_JSON_BODY_BYTES
+    maxBytes: number = MAX_JSON_BODY_BYTES,
+    errorMessage = "Invalid request data"
 ): Promise<ValidationResult<z.infer<S>>> {
     // Trust the declared length only to reject early; the real check is below.
     const declaredLength = Number(req.headers.get("content-length") ?? "0");
@@ -68,7 +64,7 @@ export async function parseJsonBody<S extends ZodTypeAny>(
                 ok: false,
                 response: NextResponse.json(
                     {
-                        error: "Invalid invoice data",
+                        error: errorMessage,
                         issues: parsed.error.issues.map((issue) => ({
                             path: issue.path.join("."),
                             message: issue.message,
@@ -78,7 +74,7 @@ export async function parseJsonBody<S extends ZodTypeAny>(
                 ),
             };
         }
-        return badRequest("Invalid invoice data");
+        return badRequest(errorMessage);
     }
 
     return { ok: true, data: parsed.data };

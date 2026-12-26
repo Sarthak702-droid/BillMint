@@ -1,5 +1,7 @@
 "use client";
 
+import { toast } from "@/components/ui/use-toast";
+
 import React, {
   createContext,
   useCallback,
@@ -518,18 +520,33 @@ export const InvoiceContextProvider = ({
 
       try {
         const hideWatermark = await isProActive().catch(() => false);
-        const watermarkParam = hideWatermark ? "&hideWatermark=1" : "";
+
+        // Infra Cost Control: Free tier uses instant zero-cost browser A4 Save-as-PDF
+        // styled via @media print CSS. Server Chromium PDF is reserved for Pro/Agency.
+        if (!hideWatermark) {
+          clearTimeout(timeoutId);
+          if (generateAbortRef.current === controller) {
+            generateAbortRef.current = null;
+            setInvoicePdfLoading(false);
+          }
+          toast({
+            title: "Choose “Save as PDF” to download free",
+            description:
+              "Instant A4 export with zero server cost. Upgrade to Pro for 1-click watermark-free Cloud PDFs.",
+          });
+          printInvoiceSheet();
+          return;
+        }
+
         const headers: Record<string, string> = {
           "Content-Type": "application/json",
         };
-        if (hideWatermark) {
-          const proState = await readProState().catch(() => null);
-          if (proState?.licenseKey) {
-            headers["x-billmint-license"] = proState.licenseKey;
-          }
+        const proState = await readProState().catch(() => null);
+        if (proState?.licenseKey) {
+          headers["x-billmint-license"] = proState.licenseKey;
         }
         const response = await fetch(
-          `${GENERATE_PDF_API}?locale=${locale}${watermarkParam}`,
+          `${GENERATE_PDF_API}?locale=${locale}&hideWatermark=1`,
           {
             method: "POST",
             headers,
@@ -537,6 +554,16 @@ export const InvoiceContextProvider = ({
             signal: controller.signal,
           }
         );
+
+        if (response.status === 402) {
+          toast({
+            title: "Choose “Save as PDF” to download free",
+            description:
+              "Server PDF rendering is reserved for Pro/Agency plans.",
+          });
+          printInvoiceSheet();
+          return;
+        }
 
         if (!response.ok) {
           throw new Error(

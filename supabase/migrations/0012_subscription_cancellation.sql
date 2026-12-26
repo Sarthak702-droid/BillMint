@@ -227,77 +227,77 @@ as $$
 declare
   v_now timestamptz := now();
   v_grace_cutoff timestamptz := v_now - make_interval(days => greatest(coalesce(p_grace_days, 7), 0));
-  v_normalized_email text := nullif(lower(btrim(coalesce(p_user_email, ))), );
-  v_reason text := nullif(left(btrim(coalesce(p_reason, )), 300), );
+  v_normalized_email text := nullif(lower(btrim(coalesce(p_user_email, ''))), '');
+  v_reason text := nullif(left(btrim(coalesce(p_reason, '')), 300), '');
   v_best record;
   v_is_lifetime boolean := false;
   v_is_grace boolean := false;
   v_has_pending_time_bound boolean := false;
-  v_affected_keys text[] := {}::text[];
+  v_affected_keys text[] := '{}'::text[];
   v_affected_count integer := 0;
 begin
-  if p_mode not in (period_end, immediate) then
-    return query select invalid_mode::text, false, null::text, null::timestamptz, null::timestamptz, 0, {}::text[];
+  if p_mode not in ('period_end', 'immediate') then
+    return query select 'invalid_mode'::text, false, null::text, null::timestamptz, null::timestamptz, 0, '{}'::text[];
     return;
   end if;
 
-  perform pg_advisory_xact_lock(hashtextextended(sub: || p_user_id, 0));
+  perform pg_advisory_xact_lock(hashtextextended('sub:' || p_user_id, 0));
 
   -- Select the highest-priority readable license across owned + verified email-reserved rows.
   select pl.plan, pl.expires_at, pl.cancel_at_period_end, pl.cancelled_at
   into v_best
   from public.pro_licenses pl
-  where pl.status = active
+  where pl.status = 'active'
     and (
       pl.user_id = p_user_id
       or (
         p_email_verified is true
         and v_normalized_email is not null
         and pl.user_id is null
-        and lower(btrim(coalesce(pl.email, ))) = v_normalized_email
+        and lower(btrim(coalesce(pl.email, ''))) = v_normalized_email
       )
     )
     and (
-      pl.plan = founding_lifetime
+      pl.plan = 'founding_lifetime'
       or pl.expires_at is null
       or pl.expires_at > v_grace_cutoff
     )
   order by
     case pl.plan
-      when agency then 3
-      when founding_lifetime then 2
-      when pro_yearly then 2
-      when pro_monthly then 2
+      when 'agency' then 3
+      when 'founding_lifetime' then 2
+      when 'pro_yearly' then 2
+      when 'pro_monthly' then 2
       else 1
     end desc,
-    (pl.plan = founding_lifetime or pl.expires_at is null) desc,
+    (pl.plan = 'founding_lifetime' or pl.expires_at is null) desc,
     pl.expires_at desc nulls first,
     pl.cancel_at_period_end asc
   limit 1;
 
   if not found then
-    return query select not_found::text, false, null::text, null::timestamptz, null::timestamptz, 0, {}::text[];
+    return query select 'not_found'::text, false, null::text, null::timestamptz, null::timestamptz, 0, '{}'::text[];
     return;
   end if;
 
-  v_is_lifetime := (v_best.plan = founding_lifetime or v_best.expires_at is null);
+  v_is_lifetime := (v_best.plan = 'founding_lifetime' or v_best.expires_at is null);
   v_is_grace := (not v_is_lifetime and v_best.expires_at <= v_now);
 
-  if p_mode = period_end then
+  if p_mode = 'period_end' then
     if v_is_lifetime then
-      return query select lifetime_blocked::text, false, v_best.plan, v_best.expires_at, null::timestamptz, 0, {}::text[];
+      return query select 'lifetime_blocked'::text, false, v_best.plan, v_best.expires_at, null::timestamptz, 0, '{}'::text[];
       return;
     end if;
     if v_is_grace then
-      return query select grace_blocked::text, false, v_best.plan, v_best.expires_at, null::timestamptz, 0, {}::text[];
+      return query select 'grace_blocked'::text, false, v_best.plan, v_best.expires_at, null::timestamptz, 0, '{}'::text[];
       return;
     end if;
 
     select exists (
       select 1
       from public.pro_licenses pl
-      where pl.status = active
-        and pl.plan <> founding_lifetime
+      where pl.status = 'active'
+        and pl.plan <> 'founding_lifetime'
         and pl.expires_at is not null
         and pl.expires_at > v_now
         and pl.cancel_at_period_end is false
@@ -307,20 +307,20 @@ begin
             p_email_verified is true
             and v_normalized_email is not null
             and pl.user_id is null
-            and lower(btrim(coalesce(pl.email, ))) = v_normalized_email
+            and lower(btrim(coalesce(pl.email, ''))) = v_normalized_email
           )
         )
     ) into v_has_pending_time_bound;
 
     if not v_has_pending_time_bound then
       return query select
-        ok::text,
+        'ok'::text,
         true,
         v_best.plan,
         v_best.expires_at,
         coalesce(v_best.cancelled_at, v_now),
         0,
-        {}::text[];
+        '{}'::text[];
       return;
     end if;
 
@@ -331,8 +331,8 @@ begin
         cancelled_at = v_now,
         cancel_reason = v_reason,
         updated_at = v_now
-      where pl.status = active
-        and pl.plan <> founding_lifetime
+      where pl.status = 'active'
+        and pl.plan <> 'founding_lifetime'
         and pl.expires_at is not null
         and pl.expires_at > v_now
         and (
@@ -341,17 +341,17 @@ begin
             p_email_verified is true
             and v_normalized_email is not null
             and pl.user_id is null
-            and lower(btrim(coalesce(pl.email, ))) = v_normalized_email
+            and lower(btrim(coalesce(pl.email, ''))) = v_normalized_email
           )
         )
       returning pl.license_key
     )
-    select count(*)::integer, coalesce(array_agg(u.license_key), {}::text[])
+    select count(*)::integer, coalesce(array_agg(u.license_key), '{}'::text[])
     into v_affected_count, v_affected_keys
     from updated u;
 
     return query select
-      ok::text,
+      'ok'::text,
       false,
       v_best.plan,
       v_best.expires_at,
@@ -365,34 +365,34 @@ begin
   with updated as (
     update public.pro_licenses pl
     set
-      status = revoked,
+      status = 'revoked',
       cancel_at_period_end = false,
       cancelled_at = v_now,
       cancel_reason = v_reason,
       updated_at = v_now
-    where pl.status = active
+    where pl.status = 'active'
       and (
         pl.user_id = p_user_id
         or (
           p_email_verified is true
           and v_normalized_email is not null
           and pl.user_id is null
-          and lower(btrim(coalesce(pl.email, ))) = v_normalized_email
+          and lower(btrim(coalesce(pl.email, ''))) = v_normalized_email
         )
       )
       and (
-        pl.plan = founding_lifetime
+        pl.plan = 'founding_lifetime'
         or pl.expires_at is null
         or pl.expires_at > v_grace_cutoff
       )
     returning pl.license_key
   )
-  select count(*)::integer, coalesce(array_agg(u.license_key), {}::text[])
+  select count(*)::integer, coalesce(array_agg(u.license_key), '{}'::text[])
   into v_affected_count, v_affected_keys
   from updated u;
 
   return query select
-    ok::text,
+    'ok'::text,
     false,
     v_best.plan,
     null::timestamptz,
@@ -421,46 +421,46 @@ set search_path = public
 as $$
 declare
   v_now timestamptz := now();
-  v_normalized_email text := nullif(lower(btrim(coalesce(p_user_email, ))), );
+  v_normalized_email text := nullif(lower(btrim(coalesce(p_user_email, ''))), '');
   v_best record;
-  v_affected_keys text[] := {}::text[];
+  v_affected_keys text[] := '{}'::text[];
   v_affected_count integer := 0;
 begin
-  perform pg_advisory_xact_lock(hashtextextended(sub: || p_user_id, 0));
+  perform pg_advisory_xact_lock(hashtextextended('sub:' || p_user_id, 0));
 
   select pl.plan, pl.expires_at
   into v_best
   from public.pro_licenses pl
-  where pl.status = active
+  where pl.status = 'active'
     and (
       pl.user_id = p_user_id
       or (
         p_email_verified is true
         and v_normalized_email is not null
         and pl.user_id is null
-        and lower(btrim(coalesce(pl.email, ))) = v_normalized_email
+        and lower(btrim(coalesce(pl.email, ''))) = v_normalized_email
       )
     )
     and (
-      pl.plan = founding_lifetime
+      pl.plan = 'founding_lifetime'
       or pl.expires_at is null
       or pl.expires_at > v_now
     )
   order by
     case pl.plan
-      when agency then 3
-      when founding_lifetime then 2
-      when pro_yearly then 2
-      when pro_monthly then 2
+      when 'agency' then 3
+      when 'founding_lifetime' then 2
+      when 'pro_yearly' then 2
+      when 'pro_monthly' then 2
       else 1
     end desc,
-    (pl.plan = founding_lifetime or pl.expires_at is null) desc,
+    (pl.plan = 'founding_lifetime' or pl.expires_at is null) desc,
     pl.expires_at desc nulls first,
     pl.cancel_at_period_end asc
   limit 1;
 
   if not found then
-    return query select not_found::text, false, null::text, null::timestamptz, 0, {}::text[];
+    return query select 'not_found'::text, false, null::text, null::timestamptz, 0, '{}'::text[];
     return;
   end if;
 
@@ -471,7 +471,7 @@ begin
       cancelled_at = null,
       cancel_reason = null,
       updated_at = v_now
-    where pl.status = active
+    where pl.status = 'active'
       and pl.cancel_at_period_end is true
       and (
         pl.user_id = p_user_id
@@ -479,22 +479,22 @@ begin
           p_email_verified is true
           and v_normalized_email is not null
           and pl.user_id is null
-          and lower(btrim(coalesce(pl.email, ))) = v_normalized_email
+          and lower(btrim(coalesce(pl.email, ''))) = v_normalized_email
         )
       )
       and (
-        pl.plan = founding_lifetime
+        pl.plan = 'founding_lifetime'
         or pl.expires_at is null
         or pl.expires_at > v_now
       )
     returning pl.license_key
   )
-  select count(*)::integer, coalesce(array_agg(u.license_key), {}::text[])
+  select count(*)::integer, coalesce(array_agg(u.license_key), '{}'::text[])
   into v_affected_count, v_affected_keys
   from updated u;
 
   return query select
-    ok::text,
+    'ok'::text,
     (v_affected_count = 0),
     v_best.plan,
     v_best.expires_at,

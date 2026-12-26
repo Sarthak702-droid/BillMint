@@ -201,7 +201,7 @@ function LivePreview({ data, fit = true }: LivePreviewProps) {
             <ProModal
                 open={proModalOpen}
                 onOpenChange={setProModalOpen}
-                defaultPlan="founding_lifetime"
+                defaultPlan="pro_yearly"
             />
         </div>
     );

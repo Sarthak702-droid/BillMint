@@ -122,7 +122,7 @@ export async function POST(req: NextRequest) {
             headers["Retry-After"] = String(outcome.retryAfterSeconds);
         }
         return NextResponse.json(
-            { ok: false, error: outcome.error },
+            { ok: false, ...(outcome.code ? { code: outcome.code } : {}), error: outcome.error },
             { status: outcome.status, headers }
         );
     }

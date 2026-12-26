@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 
 // Client component
 import SacCodeFinderClient from "./SacCodeFinderClient";
+import { ToolJsonLd } from "@/app/components/tools/ToolShell";
+import { getToolBySlug } from "@/lib/tools/catalog";
 
 // SEO
 import { languageAlternates, ROOTKEYWORDS } from "@/lib/seo";
@@ -55,5 +57,11 @@ export default async function SacCodeFinderPage(props: {
 }) {
     const { locale } = await props.params;
     setRequestLocale(locale);
-    return <SacCodeFinderClient locale={locale} />;
+    const tool = getToolBySlug("sac-code-finder");
+    return (
+        <>
+            {tool && <ToolJsonLd locale={locale} tool={tool} />}
+            <SacCodeFinderClient locale={locale} />
+        </>
+    );
 }

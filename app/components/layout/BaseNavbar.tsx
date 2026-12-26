@@ -68,7 +68,7 @@ const BaseNavbar = () => {
 
     return (
         <header className="print-hidden sticky top-0 z-50 border-b border-border bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70">
-            <nav className="container flex h-16 items-center justify-between gap-3">
+            <nav className="container flex h-16 items-center justify-between gap-1.5 sm:gap-3">
                 <div className="flex items-center gap-6">
                     <Link href="/" className="flex shrink-0 items-center">
                         <BillMintLogo />
@@ -123,10 +123,10 @@ const BaseNavbar = () => {
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2 sm:gap-3">
+                <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
                     <Link
                         href="/invoices"
-                        className={`inline-flex min-h-9 items-center rounded-md px-2 py-1 text-xs font-medium transition-colors hover:text-foreground sm:hidden ${
+                        className={`inline-flex min-h-9 items-center rounded-md px-1.5 py-1 text-xs font-medium transition-colors hover:text-foreground sm:hidden ${
                             pathname?.startsWith("/invoices")
                                 ? "bg-muted text-foreground"
                                 : "text-muted-foreground"
@@ -137,7 +137,7 @@ const BaseNavbar = () => {
                     {authenticated && portalRole === "admin" && (
                         <Link
                             href="/admin"
-                            className={`inline-flex min-h-9 items-center rounded-md px-2 py-1 text-xs font-medium transition-colors hover:text-foreground sm:hidden ${
+                            className={`inline-flex min-h-9 items-center rounded-md px-1.5 py-1 text-xs font-medium transition-colors hover:text-foreground sm:hidden ${
                                 pathname?.startsWith("/admin")
                                     ? "bg-muted text-foreground"
                                     : "text-muted-foreground"
@@ -192,7 +192,7 @@ const BaseNavbar = () => {
                     {!authenticated && (
                         <Link
                             href="/login"
-                            className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                            className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted sm:px-2.5"
                         >
                             <LogIn className="h-3.5 w-3.5" />
                             Login

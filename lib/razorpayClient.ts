@@ -7,7 +7,8 @@ const IDEMPOTENCY_STORAGE_PREFIX = "billmint:pay-idem:";
 const memoryIdempotencyKeys = new Map<string, string>();
 
 export type RazorpayHandlerResponse = {
-    razorpay_order_id: string;
+    razorpay_order_id?: string;
+    razorpay_subscription_id?: string;
     razorpay_payment_id: string;
     razorpay_signature: string;
 };
@@ -28,11 +29,12 @@ export type RazorpayFailureResponse = {
 
 export type RazorpayCheckoutOptions = {
     key: string;
-    amount: number;
-    currency: "INR";
+    amount?: number;
+    currency?: "INR";
     name: string;
     description: string;
-    order_id: string;
+    order_id?: string;
+    subscription_id?: string;
     prefill?: {
         name?: string;
         email?: string;
@@ -76,7 +78,6 @@ export function loadRazorpayCheckout(): Promise<RazorpayConstructor> {
     }
 
     scriptLoadPromise = new Promise<RazorpayConstructor>((resolve, reject) => {
-        // Remove any stale script tag left over from a failed load so retry always fires onload/onerror.
         const existing = document.querySelector<HTMLScriptElement>(
             `script[src="${RAZORPAY_CHECKOUT_SCRIPT_URL}"]`
         );

@@ -27,6 +27,8 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
+import { Link } from "@/i18n/navigation";
+import { PRIVACY_NOTICE_VERSION } from "@/lib/legal";
 import {
     DEFAULT_REMINDER_SETTINGS,
     fetchRemindersDashboard,
@@ -93,6 +95,8 @@ export default function RemindersModal({
         ...DEFAULT_REMINDER_SETTINGS,
     });
     const [logs, setLogs] = useState<ReminderLogEntry[]>([]);
+    const [reminderConsent, setReminderConsent] = useState(false);
+    const [wasEnabledOnLoad, setWasEnabledOnLoad] = useState(false);
     const [summary, setSummary] = useState<ReminderDashboardSummary>({
         queuedWhatsappCount: 0,
         sentTodayCount: 0,
@@ -114,7 +118,11 @@ export default function RemindersModal({
             setLoading(false);
             return;
         }
-        if (res.settings) setSettings(res.settings);
+        if (res.settings) {
+            setSettings(res.settings);
+            setWasEnabledOnLoad(res.settings.enabled);
+            setReminderConsent(res.settings.enabled);
+        }
         setLogs(res.logs ?? []);
         if (res.summary) setSummary(res.summary);
         setLoading(false);
@@ -135,6 +143,12 @@ export default function RemindersModal({
     );
 
     const handleSave = async () => {
+        if (settings.enabled && !wasEnabledOnLoad && !reminderConsent) {
+            setError(
+                "Please confirm recipient consent before enabling automated payment reminders."
+            );
+            return;
+        }
         setSaving(true);
         setError(null);
         const res = await saveReminderSettings(
@@ -164,7 +178,21 @@ export default function RemindersModal({
             setError(res.error ?? "Could not save reminder rules.");
             return;
         }
-        if (res.settings) setSettings(res.settings);
+        if (res.settings) {
+            setSettings(res.settings);
+            setWasEnabledOnLoad(res.settings.enabled);
+        }
+        void fetch("/api/consent", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                purpose: "payment_reminders",
+                accepted: settings.enabled,
+                action: settings.enabled ? "granted" : "withdrawn",
+                noticeVersion: PRIVACY_NOTICE_VERSION,
+                source: "reminders_modal",
+            }),
+        }).catch(() => undefined);
         toast({
             title: "Reminder rules saved",
             description: settings.enabled
@@ -327,11 +355,35 @@ export default function RemindersModal({
                             <Switch
                                 id="rem-enabled"
                                 checked={settings.enabled}
-                                onCheckedChange={(checked) =>
-                                    setSettings((prev) => ({ ...prev, enabled: checked }))
-                                }
+                                onCheckedChange={(checked) => {
+                                    setSettings((prev) => ({ ...prev, enabled: checked }));
+                                    if (!checked) setReminderConsent(false);
+                                }}
                             />
                         </div>
+
+                        {settings.enabled && !wasEnabledOnLoad && (
+                            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50/50 p-3 text-xs leading-relaxed text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100">
+                                <input
+                                    type="checkbox"
+                                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-emerald-400 accent-emerald-600"
+                                    checked={reminderConsent}
+                                    onChange={(e) => setReminderConsent(e.target.checked)}
+                                    data-testid="reminders-consent-checkbox"
+                                />
+                                <span>
+                                    I confirm I have lawful authority and client consent to
+                                    send automated payment reminders to recipients&apos;
+                                    email addresses or phone numbers.{" "}
+                                    <Link
+                                        href="/privacy"
+                                        className="font-medium underline underline-offset-2"
+                                    >
+                                        Privacy Notice
+                                    </Link>
+                                </span>
+                            </label>
+                        )}
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-800 p-3">

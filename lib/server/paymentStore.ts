@@ -26,6 +26,9 @@ import {
     getRazorpayConfig,
     verifyRazorpayPaymentSignature,
 } from "@/lib/server/razorpay";
+import { handleRazorpaySubscriptionWebhook } from "@/lib/server/subscriptionStore";
+import type { RazorpaySubscriptionResponse } from "@/lib/server/razorpay";
+import { getFoundingLifetimeStatus } from "@/lib/server/subscriptionStore";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 
 const ORDER_TTL_MS = 30 * 60_000; // 30 minutes
@@ -136,6 +139,7 @@ export type CreateOrderOutcome =
     | {
           ok: false;
           status: number;
+          code?: string;
           error: string;
           retryAfterSeconds?: number;
       };
@@ -287,6 +291,19 @@ export async function createOrReplayPaymentOrder(params: {
             status: 409,
             error: "Order cannot be retried with this idempotency key.",
         };
+    }
+
+    // Step 1.5: Enforce Founding Lifetime cap only for new reservations (never block idempotent replays).
+    if (offer.plan === "founding_lifetime") {
+        const founding = await getFoundingLifetimeStatus();
+        if (founding.soldOut) {
+            return {
+                ok: false,
+                status: 409,
+                code: "founding_sold_out",
+                error: `All ${founding.cap} Founding Lifetime seats have been claimed. Choose Pro Yearly (₹1,499/yr — save 37%) instead.`,
+            };
+        }
     }
 
     // Step 2: Atomically reserve the idempotency slot before calling Razorpay.
@@ -917,6 +934,9 @@ type RazorpayWebhookPayload = {
                 status?: string;
             };
         };
+        subscription?: {
+            entity?: RazorpaySubscriptionResponse;
+        };
     };
 };
 
@@ -1144,6 +1164,23 @@ export async function processRazorpayWebhookEvent(params: {
 
             await markEvent("processed");
             return { ok: true, duplicate: false, status: "processed" };
+        }
+
+        if (eventType.startsWith("subscription.")) {
+            const subResult = await handleRazorpaySubscriptionWebhook({
+                eventType,
+                subscriptionEntity: parsed.payload?.subscription?.entity,
+            });
+            if (subResult.status === "failed") {
+                await markEvent("failed", subResult.note);
+                await supabase
+                    .from("payment_webhook_events")
+                    .delete()
+                    .eq("event_id", eventId);
+                return { ok: false, status: 500, error: subResult.note ?? "Subscription webhook failed." };
+            }
+            await markEvent(subResult.status, subResult.note);
+            return { ok: true, duplicate: false, status: subResult.status };
         }
 
         await markEvent("ignored", `Unhandled event type: ${eventType}`);

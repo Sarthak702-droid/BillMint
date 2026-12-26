@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 
-import type { ProPlanId } from "@/lib/plans";
+import { DEFAULT_FOUNDING_LIFETIME_CAP, type ProPlanId } from "@/lib/plans";
 
 const RAZORPAY_API_BASE = "https://api.razorpay.com/v1";
 const RAZORPAY_TIMEOUT_MS = 12_000;
@@ -44,6 +44,29 @@ export type RazorpayPaymentResponse = {
     created_at: number;
 };
 
+export type RazorpaySubscriptionResponse = {
+    id: string;
+    entity: string;
+    plan_id: string;
+    status:
+        | "created"
+        | "authenticated"
+        | "active"
+        | "pending"
+        | "halted"
+        | "cancelled"
+        | "completed"
+        | "expired";
+    current_start: number | null;
+    current_end: number | null;
+    ended_at: number | null;
+    charge_at: number | null;
+    total_count: number;
+    paid_count: number;
+    short_url?: string | null;
+    notes?: Record<string, string>;
+};
+
 export type RazorpayApiResult<T> =
     | { ok: true; data: T }
     | {
@@ -73,6 +96,35 @@ export function getRazorpayConfig(): RazorpayConfig {
         isWebhookConfigured: Boolean(webhookSecret),
         mode,
     };
+}
+
+/**
+ * Returns the configured Razorpay Plan ID for recurring Subscriptions / UPI AutoPay.
+ * Returns null if the corresponding env var is not configured, allowing graceful
+ * fallback to one-time `/orders` checkout during test/staging rollouts.
+ */
+export function getRazorpaySubscriptionPlanId(
+    plan: "pro_monthly" | "pro_yearly" | "agency",
+    billingCycle: "monthly" | "yearly"
+): string | null {
+    if (plan === "pro_monthly") {
+        return process.env.RAZORPAY_PLAN_ID_PRO_MONTHLY?.trim() || null;
+    }
+    if (plan === "pro_yearly") {
+        return process.env.RAZORPAY_PLAN_ID_PRO_YEARLY?.trim() || null;
+    }
+    if (billingCycle === "monthly") {
+        return process.env.RAZORPAY_PLAN_ID_AGENCY_MONTHLY?.trim() || null;
+    }
+    return process.env.RAZORPAY_PLAN_ID_AGENCY_YEARLY?.trim() || null;
+}
+
+export function getFoundingLifetimeCap(): number {
+    const raw = Number(process.env.FOUNDING_LIFETIME_CAP ?? "");
+    if (Number.isFinite(raw) && raw >= 1 && raw <= 1000) {
+        return Math.floor(raw);
+    }
+    return DEFAULT_FOUNDING_LIFETIME_CAP;
 }
 
 function getAuthHeader(config: RazorpayConfig): string {
@@ -188,6 +240,48 @@ export async function createRazorpayOrder(params: {
     });
 }
 
+export async function createRazorpaySubscription(params: {
+    planId: string;
+    totalCount: number;
+    customerNotify?: 0 | 1;
+    notes: Record<string, string>;
+}): Promise<RazorpayApiResult<RazorpaySubscriptionResponse>> {
+    return razorpayRequest<RazorpaySubscriptionResponse>("/subscriptions", {
+        method: "POST",
+        body: JSON.stringify({
+            plan_id: params.planId,
+            total_count: params.totalCount,
+            quantity: 1,
+            customer_notify: params.customerNotify ?? 1,
+            notes: params.notes,
+        }),
+    });
+}
+
+export async function fetchRazorpaySubscription(
+    subscriptionId: string
+): Promise<RazorpayApiResult<RazorpaySubscriptionResponse>> {
+    return razorpayRequest<RazorpaySubscriptionResponse>(
+        `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+        { method: "GET" }
+    );
+}
+
+export async function cancelRazorpaySubscription(
+    subscriptionId: string,
+    cancelAtCycleEnd: boolean
+): Promise<RazorpayApiResult<RazorpaySubscriptionResponse>> {
+    return razorpayRequest<RazorpaySubscriptionResponse>(
+        `/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`,
+        {
+            method: "POST",
+            body: JSON.stringify({
+                cancel_at_cycle_end: cancelAtCycleEnd ? 1 : 0,
+            }),
+        }
+    );
+}
+
 export async function fetchRazorpayPayment(
     paymentId: string
 ): Promise<RazorpayApiResult<RazorpayPaymentResponse>> {
@@ -231,7 +325,7 @@ function safeHexEqual(expectedHex: string, suppliedHex: string): boolean {
 }
 
 /**
- * Verifies the HMAC-SHA256 signature returned by Razorpay Checkout.js:
+ * Verifies the HMAC-SHA256 signature returned by Razorpay Checkout.js for orders:
  * `HMAC_SHA256(order_id + "|" + payment_id, RAZORPAY_KEY_SECRET)`.
  */
 export function verifyRazorpayPaymentSignature(params: {
@@ -244,6 +338,24 @@ export function verifyRazorpayPaymentSignature(params: {
     const expected = crypto
         .createHmac("sha256", config.keySecret)
         .update(`${params.orderId}|${params.paymentId}`, "utf8")
+        .digest("hex");
+    return safeHexEqual(expected, params.signature);
+}
+
+/**
+ * Verifies the HMAC-SHA256 signature returned by Razorpay Checkout.js for Subscriptions:
+ * `HMAC_SHA256(payment_id + "|" + subscription_id, RAZORPAY_KEY_SECRET)`.
+ */
+export function verifyRazorpaySubscriptionSignature(params: {
+    subscriptionId: string;
+    paymentId: string;
+    signature: string;
+}): boolean {
+    const config = getRazorpayConfig();
+    if (!config.keySecret) return false;
+    const expected = crypto
+        .createHmac("sha256", config.keySecret)
+        .update(`${params.paymentId}|${params.subscriptionId}`, "utf8")
         .digest("hex");
     return safeHexEqual(expected, params.signature);
 }

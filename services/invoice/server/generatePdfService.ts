@@ -251,13 +251,58 @@ export async function renderPdfBatch(
  * Checks `BILLMINT_PRO_KEYS` first, then Supabase `pro_licenses` when configured.
  * Never trusts the bare `?hideWatermark=1` query param alone.
  */
-async function hasValidServerProKey(req: NextRequest): Promise<boolean> {
-    const entitlement = await resolveRequestEntitlement(req);
-    return entitlement.capabilities.remove_watermark;
+function isServerPdfProOnly(): boolean {
+    const mode = process.env.PDF_SERVER_MODE?.trim().toLowerCase();
+    if (mode === "all") return false;
+    if (mode === "pro_only") return true;
+    // Default: protect serverless Chromium costs in production; allow all in dev/test unless overridden.
+    return process.env.NODE_ENV === "production";
+}
+
+async function tryExternalPdfWorker(params: {
+    body: InvoiceType;
+    locale: string;
+    hideWatermark: boolean;
+}): Promise<Uint8Array | null> {
+    const workerUrl = process.env.PDF_WORKER_URL?.trim();
+    if (!workerUrl) return null;
+    try {
+        const headers: Record<string, string> = {
+            "Content-Type": "application/json",
+        };
+        const secret = process.env.PDF_WORKER_SECRET?.trim();
+        if (secret) {
+            headers["Authorization"] = `Bearer ${secret}`;
+        }
+        const res = await fetch(
+            `${workerUrl.replace(/\/$/, "")}/render?locale=${encodeURIComponent(params.locale)}&hideWatermark=${params.hideWatermark ? "1" : "0"}`,
+            {
+                method: "POST",
+                headers,
+                body: JSON.stringify(params.body),
+                signal: AbortSignal.timeout(25_000),
+            }
+        );
+        if (!res.ok) {
+            console.warn("[billmint:pdf-worker] non-OK response:", res.status);
+            return null;
+        }
+        return new Uint8Array(await res.arrayBuffer());
+    } catch (err) {
+        console.warn("[billmint:pdf-worker] worker unreachable, falling back:", err instanceof Error ? err.message : String(err));
+        return null;
+    }
 }
 
 /**
  * Generate a PDF document of an invoice based on the provided data.
+ *
+ * Infra Cost Control:
+ * - In production (`PDF_SERVER_MODE=pro_only`, default), server-side Chromium
+ *   is restricted to Pro/Agency users so free viral traffic stays zero-cost via
+ *   client-side `@media print` A4 Save-as-PDF.
+ * - When `PDF_WORKER_URL` is set (e.g. cheap Hetzner/Contabo VPS worker),
+ *   rendering is offloaded off serverless Chromium first.
  */
 export async function generatePdfService(req: NextRequest) {
     // Client-side zod validation is bypassable by calling this route directly,
@@ -267,11 +312,34 @@ export async function generatePdfService(req: NextRequest) {
 
     const body = parsed.data as InvoiceType;
     const locale = resolveLocale(req.nextUrl.searchParams.get("locale"));
+    const entitlement = await resolveRequestEntitlement(req);
+    const isProServerAllowed = entitlement.capabilities.remove_watermark;
+
+    if (isServerPdfProOnly() && !isProServerAllowed) {
+        return NextResponse.json(
+            {
+                ok: false,
+                code: "client_pdf_required",
+                error: "Free tier uses instant browser Save as PDF (zero server cost). Upgrade to BillMint Pro for 1-click watermark-free Cloud PDFs.",
+            },
+            { status: 402, headers: { "Cache-Control": "no-store" } }
+        );
+    }
+
     const hideWatermark =
         req.nextUrl.searchParams.get("hideWatermark") === "1" &&
-        (await hasValidServerProKey(req));
+        isProServerAllowed;
 
     try {
+        const workerPdf = await tryExternalPdfWorker({
+            body,
+            locale,
+            hideWatermark,
+        });
+        if (workerPdf) {
+            return pdfResponse(workerPdf, false);
+        }
+
         const { pdfs, cacheHits } = await renderPdfBatch([
             { body, locale, hideWatermark },
         ]);
