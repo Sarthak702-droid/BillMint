@@ -29,6 +29,7 @@ import {
 
 import { Link } from "@/i18n/navigation";
 import ErrorBoundary from "@/app/components/reusables/ErrorBoundary";
+import ExpiryNoticeCard from "@/app/components/layout/ExpiryNoticeCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -319,7 +320,7 @@ function AdminDashboardInner() {
     if (!authenticated) {
         return (
             <main className="container flex min-h-[60vh] items-center justify-center py-12">
-                <div className="w-full max-w-md rounded-2xl border border-border bg-card p-8 text-center shadow-card">
+                <div className="w-full max-w-md rounded-lg border border-border bg-card p-8 text-center shadow-card">
                     <ShieldCheck className="mx-auto h-10 w-10 text-emerald-600 dark:text-emerald-400" />
                     <h1 className="mt-4 text-xl font-bold text-foreground">
                         Admin Sign-in Required
@@ -342,7 +343,7 @@ function AdminDashboardInner() {
             <main className="container flex min-h-[60vh] items-center justify-center py-12">
                 <div
                     data-testid="admin-access-denied"
-                    className="w-full max-w-md rounded-2xl border border-border bg-card p-8 text-center shadow-card"
+                    className="w-full max-w-md rounded-lg border border-border bg-card p-8 text-center shadow-card"
                 >
                     <Lock className="mx-auto h-10 w-10 text-muted-foreground" />
                     <h1 className="mt-4 text-xl font-bold text-foreground">
@@ -364,7 +365,7 @@ function AdminDashboardInner() {
     if (error || !overview) {
         return (
             <main className="container py-12">
-                <div className="mx-auto max-w-lg rounded-2xl border border-rose-200 bg-rose-50/70 p-6 text-center dark:border-rose-900 dark:bg-rose-950/40">
+                <div className="mx-auto max-w-lg rounded-lg border border-rose-200 bg-rose-50/70 p-6 text-center dark:border-rose-900 dark:bg-rose-950/40">
                     <AlertTriangle className="mx-auto h-8 w-8 text-rose-600 dark:text-rose-400" />
                     <h1 className="mt-3 text-lg font-semibold text-foreground">
                         Unable to load Admin Console
@@ -405,7 +406,7 @@ function AdminDashboardInner() {
 
     return (
         <main className="min-h-[calc(100dvh-8rem)] bg-background py-8 md:py-10">
-            <div className="container max-w-6xl space-y-6">
+            <div className="container space-y-6">
                 {/* Header */}
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                     <div>
@@ -519,57 +520,20 @@ function AdminDashboardInner() {
 
                 {/* Inline Expiry / Cancellation Notice inside Admin Console */}
                 {expiryCopy && (
-                    <div
-                        className={`rounded-2xl border p-4 text-white ${
-                            expiryCopy.severity === "amber"
-                                ? "border-amber-500 bg-amber-500 text-slate-950"
-                                : "border-[#b81224] bg-[#E23744]"
-                        }`}
-                    >
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div>
-                                <p className="text-sm font-bold">{expiryCopy.headline}</p>
-                                <p className="mt-0.5 text-xs opacity-90">{expiryCopy.subtext}</p>
-                            </div>
-                            {expiryCopy.ctaAction === "resume" ? (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={resuming}
-                                    className="bg-slate-950 text-white hover:bg-slate-800"
-                                    onClick={() => void handleResumeSubscription(ownerUserId)}
-                                >
-                                    {resuming ? (
-                                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                                    ) : (
-                                        <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                                    )}
-                                    Resume Plan
-                                </Button>
-                            ) : (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    className={
-                                        expiryCopy.severity === "amber"
-                                            ? "bg-slate-950 text-white hover:bg-slate-800"
-                                            : "bg-white text-[#E23744] hover:bg-red-50"
-                                    }
-                                    onClick={() => {
-                                        setProModalTab("checkout");
-                                        setProModalOpen(true);
-                                    }}
-                                >
-                                    Recharge Now
-                                </Button>
-                            )}
-                        </div>
-                    </div>
+                    <ExpiryNoticeCard
+                        copy={expiryCopy}
+                        resuming={resuming}
+                        onResume={() => void handleResumeSubscription(ownerUserId)}
+                        onRecharge={() => {
+                            setProModalTab("checkout");
+                            setProModalOpen(true);
+                        }}
+                    />
                 )}
 
                 {/* Subscription Summary Cards */}
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="rounded-2xl border border-border bg-card p-5">
+                    <div className="rounded-lg border border-border bg-card p-5">
                         <p className="text-xs font-medium text-muted-foreground">
                             Active Plan
                         </p>
@@ -581,7 +545,7 @@ function AdminDashboardInner() {
                         </p>
                     </div>
 
-                    <div className="rounded-2xl border border-border bg-card p-5">
+                    <div className="rounded-lg border border-border bg-card p-5">
                         <p className="text-xs font-medium text-muted-foreground">
                             Subscription Status
                         </p>
@@ -605,7 +569,7 @@ function AdminDashboardInner() {
                         </p>
                     </div>
 
-                    <div className="rounded-2xl border border-border bg-card p-5">
+                    <div className="rounded-lg border border-border bg-card p-5">
                         <p className="text-xs font-medium text-muted-foreground">
                             {isAgency ? "Team Seats" : "Access Mode"}
                         </p>
@@ -623,7 +587,7 @@ function AdminDashboardInner() {
                         </p>
                     </div>
 
-                    <div className="rounded-2xl border border-border bg-card p-5">
+                    <div className="rounded-lg border border-border bg-card p-5">
                         <p className="text-xs font-medium text-muted-foreground">
                             Billing Security
                         </p>
@@ -638,7 +602,7 @@ function AdminDashboardInner() {
                 </div>
 
                 {/* Plan-Isolated Modules (NO noisy Agency clutter on Pro!) */}
-                <section className="rounded-2xl border border-border bg-card p-6">
+                <section className="rounded-lg border border-border bg-card p-6">
                     <h2 className="text-base font-semibold text-foreground">
                         {isAgency
                             ? "Agency Modules & Controls"
@@ -651,7 +615,7 @@ function AdminDashboardInner() {
                     </p>
 
                     <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                        <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-3.5">
+                        <div className="flex items-start gap-3 rounded-md border border-border bg-muted/30 p-3.5">
                             <Cloud className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                             <div>
                                 <p className="text-sm font-medium text-foreground">Cloud Sync</p>
@@ -660,7 +624,7 @@ function AdminDashboardInner() {
                                 </p>
                             </div>
                         </div>
-                        <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-3.5">
+                        <div className="flex items-start gap-3 rounded-md border border-border bg-muted/30 p-3.5">
                             <BellRing className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                             <div>
                                 <p className="text-sm font-medium text-foreground">Auto Reminders</p>
@@ -669,7 +633,7 @@ function AdminDashboardInner() {
                                 </p>
                             </div>
                         </div>
-                        <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-3.5">
+                        <div className="flex items-start gap-3 rounded-md border border-border bg-muted/30 p-3.5">
                             <Repeat className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                             <div>
                                 <p className="text-sm font-medium text-foreground">Recurring Invoices</p>
@@ -678,7 +642,7 @@ function AdminDashboardInner() {
                                 </p>
                             </div>
                         </div>
-                        <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-3.5">
+                        <div className="flex items-start gap-3 rounded-md border border-border bg-muted/30 p-3.5">
                             <ShieldCheck className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                             <div>
                                 <p className="text-sm font-medium text-foreground">Clean PDFs</p>
@@ -694,7 +658,7 @@ function AdminDashboardInner() {
                                 <button
                                     type="button"
                                     onClick={() => setBrandsModalOpen(true)}
-                                    className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
+                                    className="flex items-start gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
                                 >
                                     <Building2 className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                                     <div>
@@ -709,7 +673,7 @@ function AdminDashboardInner() {
                                 <button
                                     type="button"
                                     onClick={() => setTeamModalOpen(true)}
-                                    className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
+                                    className="flex items-start gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
                                 >
                                     <Users className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                                     <div>
@@ -723,7 +687,7 @@ function AdminDashboardInner() {
                                 </button>
                                 <Link
                                     href="/invoices"
-                                    className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
+                                    className="flex items-start gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
                                 >
                                     <Layers className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                                     <div>
@@ -738,7 +702,7 @@ function AdminDashboardInner() {
                                 <button
                                     type="button"
                                     onClick={() => setSupportModalOpen(true)}
-                                    className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
+                                    className="flex items-start gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3.5 text-left transition-colors hover:bg-emerald-500/10"
                                 >
                                     <LifeBuoy className="mt-0.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                                     <div>
@@ -757,7 +721,7 @@ function AdminDashboardInner() {
 
                 {/* Workspace Settings (Admin configures -> Team Users inherit read-only) */}
                 <div className="grid gap-6 lg:grid-cols-2">
-                    <section className="rounded-2xl border border-border bg-card p-6">
+                    <section className="rounded-lg border border-border bg-card p-6">
                         <div className="flex items-center gap-2">
                             <Settings className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                             <h2 className="text-base font-semibold text-foreground">
@@ -927,7 +891,7 @@ function AdminDashboardInner() {
 
                     {/* Billing History & Security Audit Logs */}
                     <div className="space-y-6">
-                        <section className="rounded-2xl border border-border bg-card p-6">
+                        <section className="rounded-lg border border-border bg-card p-6">
                             <div className="flex items-center gap-2">
                                 <CreditCard className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                                 <h2 className="text-base font-semibold text-foreground">
@@ -967,7 +931,7 @@ function AdminDashboardInner() {
                             )}
                         </section>
 
-                        <section className="rounded-2xl border border-border bg-card p-6">
+                        <section className="rounded-lg border border-border bg-card p-6">
                             <div className="flex items-center gap-2">
                                 <Activity className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                                 <h2 className="text-base font-semibold text-foreground">

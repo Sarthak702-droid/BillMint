@@ -12,19 +12,16 @@ import {
     Zap,
 } from "lucide-react";
 
-import { Link } from "@/i18n/navigation";
+import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/use-toast";
 import { useEntitlement } from "@/hooks/useEntitlement";
+import { Link } from "@/i18n/navigation";
 import { resumeSubscription } from "@/lib/proStore";
 import { buildExpiryBannerCopy } from "@/lib/subscription";
 
 /**
  * Full-width top subscription status notification banner.
- * - Active (>7 days or lifetime) / Free -> renders nothing.
- * - Cancel scheduled at period end -> calm amber notice with direct "Resume Plan" button (Admin only).
- * - 4–7 days left -> warm amber reminder bar (dismissible).
- * - 1–3 days left / grace -> urgent red rectangle bar.
- * - Expired -> deep crimson sticky bar.
+ * Flat semantic surfaces aligned to the app container width.
  * Strictly hides payment/recharge/resume CTAs from invited Team Users.
  */
 export default function SubscriptionBanner() {
@@ -73,15 +70,15 @@ export default function SubscriptionBanner() {
 
     const styles =
         copy.severity === "crimson"
-            ? "bg-gradient-to-r from-[#8f0e1c] via-[#b81224] to-[#8f0e1c] text-white border-b border-red-950/60"
+            ? "border-b border-red-950 bg-[#8f0e1c] text-white"
             : copy.severity === "red"
-              ? "bg-gradient-to-r from-[#E23744] via-[#d32735] to-[#c41f2d] text-white border-b border-red-800/40"
-              : "bg-gradient-to-r from-amber-500 via-amber-500 to-orange-500 text-slate-950 border-b border-amber-600/30";
+              ? "border-b border-red-800 bg-[#d32735] text-white"
+              : "border-b border-amber-600/40 bg-amber-400 text-slate-950";
 
     const badgeStyles =
         copy.severity === "amber"
-            ? "bg-slate-950/15 text-slate-950 border border-slate-950/20"
-            : "bg-white/20 text-white border border-white/30";
+            ? "border border-slate-950/20 bg-slate-950/10 text-slate-950"
+            : "border border-white/25 bg-white/15 text-white";
 
     const renewPlan =
         tier === "free" && subscriptionState === "expired" && expiredPlan
@@ -128,7 +125,7 @@ export default function SubscriptionBanner() {
             <div className="container flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:py-2">
                 <div className="flex items-start gap-2.5 sm:items-center">
                     <span
-                        className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider sm:mt-0 ${badgeStyles}`}
+                        className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider sm:mt-0 ${badgeStyles}`}
                     >
                         {copy.ctaAction === "resume" ? (
                             <CalendarClock className="h-3 w-3" />
@@ -162,31 +159,35 @@ export default function SubscriptionBanner() {
                         canManageBilling &&
                         portalRole === "admin" &&
                         (copy.ctaAction === "resume" ? (
-                            <button
+                            <Button
                                 type="button"
+                                size="sm"
                                 disabled={resuming}
                                 onClick={() => void handleResume()}
-                                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-950 px-3.5 text-xs font-bold text-white shadow-sm transition-transform hover:scale-[1.02] hover:bg-slate-800 active:scale-[0.98] disabled:opacity-60"
+                                className="h-8 bg-slate-950 px-3 text-xs font-semibold text-white hover:bg-slate-800"
                             >
                                 {resuming ? (
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                                 ) : (
-                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
                                 )}
                                 {copy.ctaLabel}
-                            </button>
+                            </Button>
                         ) : (
-                            <Link
-                                href={ctaHref}
-                                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-bold shadow-sm transition-transform hover:scale-[1.02] active:scale-[0.98] ${
+                            <Button
+                                asChild
+                                size="sm"
+                                className={
                                     copy.severity === "amber"
-                                        ? "bg-slate-950 text-white hover:bg-slate-800"
-                                        : "bg-white text-[#E23744] hover:bg-red-50"
-                                }`}
+                                        ? "h-8 bg-slate-950 px-3 text-xs font-semibold text-white hover:bg-slate-800"
+                                        : "h-8 bg-white px-3 text-xs font-semibold text-[#c41f2d] hover:bg-red-50"
+                                }
                             >
-                                <Zap className="h-3.5 w-3.5" />
-                                {copy.ctaLabel}
-                            </Link>
+                                <Link href={ctaHref}>
+                                    <Zap className="mr-1.5 h-3.5 w-3.5" />
+                                    {copy.ctaLabel}
+                                </Link>
+                            </Button>
                         ))}
 
                     {copy.dismissible && (
@@ -194,7 +195,7 @@ export default function SubscriptionBanner() {
                             type="button"
                             aria-label="Dismiss reminder"
                             onClick={() => setDismissedKey(bannerKey)}
-                            className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+                            className={`inline-flex h-7 w-7 items-center justify-center rounded-sm transition-colors ${
                                 copy.severity === "amber"
                                     ? "text-slate-950/75 hover:bg-slate-950/10 hover:text-slate-950"
                                     : "text-white/80 hover:bg-white/15 hover:text-white"

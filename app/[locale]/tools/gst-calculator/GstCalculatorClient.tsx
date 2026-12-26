@@ -292,7 +292,7 @@ export default function GstCalculatorClient({ locale }: { locale: string }) {
             : `/${locale}/tools/upi-qr-generator?amount=0`;
 
     return (
-        <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+        <main className="container py-8 sm:py-10">
             {/* Top breadcrumb + sibling utilities */}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <Link

@@ -293,7 +293,7 @@ function ToolDockButton({
             disabled={disabled}
             onClick={onClick}
             className={cn(
-                "tracker-press group inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border/70 bg-background/70 px-2.5 text-xs font-medium text-foreground/90 backdrop-blur-sm",
+                "group inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border/70 bg-background px-2.5 text-xs font-medium text-foreground",
                 "hover:border-emerald-500/35 hover:bg-accent/70 hover:text-foreground hover:shadow-sm",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
                 "disabled:pointer-events-none disabled:opacity-45"
@@ -351,7 +351,7 @@ function DueHint({ invoice }: { invoice: InvoiceType }) {
     if (overdueDays > 0) {
         return (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 dark:text-rose-400">
-                <span className="tracker-live-dot h-1.5 w-1.5 rounded-full bg-rose-500" />
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
                 {overdueDays} {overdueDays === 1 ? "day" : "days"} overdue
             </span>
         );
@@ -429,7 +429,7 @@ function PartialPaymentPopover({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="tracker-press h-8 border-border/80 bg-background/60 px-2.5 text-xs hover:border-sky-500/40 hover:bg-sky-50 hover:text-sky-700 dark:hover:bg-sky-950/40 dark:hover:text-sky-300"
+                    className="h-8 border-border/80 bg-background px-2.5 text-xs hover:border-sky-500/40 hover:bg-sky-50 hover:text-sky-700 dark:hover:bg-sky-950/40 dark:hover:text-sky-300"
                 >
                     <PieChart className="mr-1 h-3.5 w-3.5" />
                     Partial
@@ -470,7 +470,7 @@ function PartialPaymentPopover({
                                             )
                                         )
                                     }
-                                    className="tracker-press flex-1 rounded-md border border-border/80 bg-muted/40 py-1 text-[10px] font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-accent hover:text-foreground"
+                                    className="flex-1 rounded-md border border-border/80 bg-muted/40 py-1 text-[10px] font-medium text-muted-foreground hover:border-emerald-500/40 hover:bg-accent hover:text-foreground"
                                 >
                                     {Math.round(ratio * 100)}%
                                 </button>
@@ -491,7 +491,7 @@ function PartialPaymentPopover({
                             type="submit"
                             variant="brand"
                             size="sm"
-                            className="tracker-press h-7 text-xs"
+                            className="h-7 text-xs"
                         >
                             Save
                         </Button>
@@ -811,17 +811,10 @@ export default function InvoicesTrackerClient() {
     return (
         <TooltipProvider delayDuration={180}>
             <main className="relative min-h-[calc(100dvh-8rem)] overflow-x-clip bg-background py-7 pb-24 md:py-10">
-                {/* Subtle ambient glow */}
-                <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -top-24 left-1/2 h-72 w-[min(92vw,58rem)] -translate-x-1/2 rounded-full bg-emerald-500/[0.06] blur-3xl dark:bg-emerald-400/[0.07]"
-                />
-
-                <div className="container relative max-w-6xl space-y-5 md:space-y-6">
+<div className="container space-y-5">
                     {/* Hero Header + Primary Actions */}
                     <div
-                        className="tracker-enter flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between"
-                        style={{ animationDelay: "0ms" }}
+                        className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between"
                     >
                         <div className="space-y-1.5">
                             <div className="flex flex-wrap items-center gap-2.5">
@@ -830,7 +823,7 @@ export default function InvoicesTrackerClient() {
                                 </h1>
                                 {proActive ? (
                                     <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 shadow-sm dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
-                                        <span className="tracker-live-dot h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                                         <Crown className="h-3 w-3" />
                                         {isAgency ? "Agency Active" : "Pro Active"}
                                     </span>
@@ -838,7 +831,7 @@ export default function InvoicesTrackerClient() {
                                     <button
                                         type="button"
                                         onClick={() => setProModalOpen(true)}
-                                        className="tracker-press inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-accent px-2.5 py-0.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-950"
+                                        className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-accent px-2.5 py-0.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-950"
                                     >
                                         <Crown className="h-3 w-3" />
                                         Pro Preview · Activate
@@ -867,7 +860,7 @@ export default function InvoicesTrackerClient() {
                                     value={activeCurrency}
                                     onValueChange={setSelectedCurrency}
                                 >
-                                    <SelectTrigger className="h-9 w-24 rounded-lg border-border/80 bg-card/80">
+                                    <SelectTrigger className="h-9 w-24 rounded-lg border-border/80 bg-card">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -886,7 +879,7 @@ export default function InvoicesTrackerClient() {
                                     variant="outline"
                                     size="sm"
                                     disabled={cloudSyncStatus === "syncing"}
-                                    className="tracker-press h-9 border-border/80 bg-card/80 hover:border-emerald-500/40"
+                                    className="h-9 border-border/80 bg-card hover:border-emerald-500/40"
                                     onClick={() => {
                                         void syncNow().then((res) => {
                                             if (res.ok) {
@@ -929,7 +922,7 @@ export default function InvoicesTrackerClient() {
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    className="tracker-press h-9 border-border/80 bg-card/80"
+                                    className="h-9 border-border/80 bg-card"
                                     onClick={() => setProModalOpen(true)}
                                 >
                                     <Cloud className="mr-1.5 h-4 w-4 text-muted-foreground" />
@@ -943,7 +936,7 @@ export default function InvoicesTrackerClient() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                className="tracker-press h-9 border-border/80 bg-card/80 hover:border-emerald-500/40"
+                                className="h-9 border-border/80 bg-card hover:border-emerald-500/40"
                                 onClick={() => void handleSaveActiveForm()}
                             >
                                 <BookmarkPlus className="mr-1.5 h-4 w-4" />
@@ -955,7 +948,7 @@ export default function InvoicesTrackerClient() {
                                     type="button"
                                     variant="brand"
                                     size="sm"
-                                    className="tracker-press tracker-cta-shimmer h-9 px-4 font-semibold shadow-sm shadow-emerald-600/25 hover:shadow-md hover:shadow-emerald-600/30"
+                                    className="h-9 px-4 font-semibold "
                                 >
                                     <Plus className="mr-1.5 h-4 w-4" />
                                     New Invoice
@@ -966,8 +959,7 @@ export default function InvoicesTrackerClient() {
 
                     {/* Organized Workspace & Tools Dock */}
                     <div
-                        className="tracker-enter rounded-2xl border border-border/80 bg-card/75 px-3.5 py-2.5 shadow-card backdrop-blur-sm"
-                        style={{ animationDelay: "60ms" }}
+                        className="rounded-lg border border-border/80 bg-card px-3.5 py-2.5 shadow-card"
                     >
                         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
                             <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
@@ -1153,10 +1145,9 @@ export default function InvoicesTrackerClient() {
                                     prev === "unpaid" ? "all" : "unpaid"
                                 )
                             }
-                            style={{ animationDelay: "100ms" }}
                             className={cn(
-                                "tracker-enter tracker-press group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-card/90 p-5 text-left shadow-card",
-                                "hover:-translate-y-0.5 hover:border-amber-500/40 hover:shadow-card-hover",
+                                "group relative flex flex-col justify-between overflow-hidden rounded-lg border bg-card p-5 text-left shadow-card",
+                                "hover:border-amber-500/40 hover:shadow-card-hover",
                                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
                                 filter === "unpaid"
                                     ? "border-amber-500/60 ring-1 ring-amber-500/30"
@@ -1167,7 +1158,7 @@ export default function InvoicesTrackerClient() {
                                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                                     Outstanding
                                 </span>
-                                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/12 text-amber-600 transition-transform duration-200 group-hover:scale-105 dark:bg-amber-500/15 dark:text-amber-400">
+                                <span className="flex h-8 w-8 items-center justify-center rounded-md bg-muted text-amber-600 dark:text-amber-400">
                                     <Clock className="h-4 w-4" />
                                 </span>
                             </div>
@@ -1188,7 +1179,7 @@ export default function InvoicesTrackerClient() {
                                             ? ` · ${extraOutstanding}`
                                             : ""}
                                     </span>
-                                    <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-70" />
+                                    <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-group-hover:opacity-70" />
                                 </div>
                             </div>
                             <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-muted/70">
@@ -1207,10 +1198,9 @@ export default function InvoicesTrackerClient() {
                                     prev === "overdue" ? "all" : "overdue"
                                 )
                             }
-                            style={{ animationDelay: "150ms" }}
                             className={cn(
-                                "tracker-enter tracker-press group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-card/90 p-5 text-left shadow-card",
-                                "hover:-translate-y-0.5 hover:border-rose-500/45 hover:shadow-card-hover",
+                                "group relative flex flex-col justify-between overflow-hidden rounded-lg border bg-card p-5 text-left shadow-card",
+                                "hover:border-rose-500/45 hover:shadow-card-hover",
                                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500",
                                 filter === "overdue"
                                     ? "border-rose-500/60 ring-1 ring-rose-500/30"
@@ -1223,14 +1213,14 @@ export default function InvoicesTrackerClient() {
                                 <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                                     Overdue
                                     {summary.overdueCount > 0 && (
-                                        <span className="tracker-live-dot h-1.5 w-1.5 rounded-full bg-rose-500" />
+                                        <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
                                     )}
                                 </span>
                                 <span
                                     className={cn(
-                                        "flex h-8 w-8 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105",
+                                        "flex h-8 w-8 items-center justify-center rounded-md transition-transform duration-200 group-hover:scale-105",
                                         summary.overdueCount > 0
-                                            ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                                            ? "bg-muted text-rose-600 dark:text-rose-400"
                                             : "bg-muted/70 text-muted-foreground"
                                     )}
                                 >
@@ -1262,7 +1252,7 @@ export default function InvoicesTrackerClient() {
                                             ? ` · ${extraOverdue}`
                                             : ""}
                                     </span>
-                                    <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-70" />
+                                    <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-group-hover:opacity-70" />
                                 </div>
                             </div>
                             <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-muted/70">
@@ -1281,10 +1271,9 @@ export default function InvoicesTrackerClient() {
                                     prev === "paid" ? "all" : "paid"
                                 )
                             }
-                            style={{ animationDelay: "200ms" }}
                             className={cn(
-                                "tracker-enter tracker-press group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-card/90 p-5 text-left shadow-card",
-                                "hover:-translate-y-0.5 hover:border-emerald-500/45 hover:shadow-card-hover",
+                                "group relative flex flex-col justify-between overflow-hidden rounded-lg border bg-card p-5 text-left shadow-card",
+                                "hover:border-emerald-500/45 hover:shadow-card-hover",
                                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
                                 filter === "paid"
                                     ? "border-emerald-500/60 ring-1 ring-emerald-500/30"
@@ -1295,7 +1284,7 @@ export default function InvoicesTrackerClient() {
                                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                                     Collected
                                 </span>
-                                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 transition-transform duration-200 group-hover:scale-105 dark:bg-emerald-500/15 dark:text-emerald-400">
+                                <span className="flex h-8 w-8 items-center justify-center rounded-md bg-muted text-emerald-600 dark:text-emerald-400">
                                     <CheckCircle2 className="h-4 w-4" />
                                 </span>
                             </div>
@@ -1321,7 +1310,7 @@ export default function InvoicesTrackerClient() {
                                             ? ` · ${extraCollected}`
                                             : ""}
                                     </span>
-                                    <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-70" />
+                                    <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-group-hover:opacity-70" />
                                 </div>
                             </div>
                             <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-muted/70">
@@ -1336,10 +1325,9 @@ export default function InvoicesTrackerClient() {
                         <button
                             type="button"
                             onClick={() => setFilter("all")}
-                            style={{ animationDelay: "250ms" }}
                             className={cn(
-                                "tracker-enter tracker-press group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-card/90 p-5 text-left shadow-card",
-                                "hover:-translate-y-0.5 hover:border-slate-400/50 hover:shadow-card-hover dark:hover:border-slate-600/80",
+                                "group relative flex flex-col justify-between overflow-hidden rounded-lg border bg-card p-5 text-left shadow-card",
+                                "hover:border-slate-400/50 hover:shadow-card-hover dark:hover:border-slate-600/80",
                                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                                 filter === "all" && hasActiveFilter
                                     ? "border-border/80"
@@ -1350,7 +1338,7 @@ export default function InvoicesTrackerClient() {
                                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                                     Total Billed
                                 </span>
-                                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-muted/80 text-foreground/80 transition-transform duration-200 group-hover:scale-105">
+                                <span className="flex h-8 w-8 items-center justify-center rounded-md bg-muted text-muted-foreground group-hover:scale-105">
                                     <IndianRupee className="h-4 w-4" />
                                 </span>
                             </div>
@@ -1369,7 +1357,7 @@ export default function InvoicesTrackerClient() {
                                             : "invoices"}
                                         {extraBilled ? ` · ${extraBilled}` : ""}
                                     </span>
-                                    <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-70" />
+                                    <ArrowUpRight className="h-3.5 w-3.5 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-group-hover:opacity-70" />
                                 </div>
                             </div>
                             {/* Multi-segment breakdown bar */}
@@ -1394,8 +1382,7 @@ export default function InvoicesTrackerClient() {
 
                     {/* Ledger Container */}
                     <div
-                        className="tracker-enter overflow-hidden rounded-2xl border border-border/80 bg-card/90 shadow-card backdrop-blur-sm"
-                        style={{ animationDelay: "300ms" }}
+                        className="overflow-hidden rounded-lg border border-border/80 bg-card shadow-card"
                     >
                         {/* Toolbar */}
                         <div className="flex flex-col gap-3 border-b border-border/70 p-4 md:flex-row md:items-center md:justify-between">
@@ -1408,10 +1395,10 @@ export default function InvoicesTrackerClient() {
                                             type="button"
                                             onClick={() => setFilter(tab.id)}
                                             className={cn(
-                                                "tracker-press inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium",
+                                                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium",
                                                 active
-                                                    ? "border-emerald-600 bg-emerald-600 text-white shadow-sm shadow-emerald-600/25"
-                                                    : "border-border/80 bg-background/60 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground"
+                                                    ? "border-emerald-600 bg-emerald-600 text-white "
+                                                    : "border-border/80 bg-background text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground"
                                             )}
                                         >
                                             {!active && tab.dot && (
@@ -1448,7 +1435,7 @@ export default function InvoicesTrackerClient() {
                                             setSearch(e.target.value)
                                         }
                                         placeholder="Search #invoice, client, GSTIN…"
-                                        className="h-9 rounded-lg border-border/80 bg-background/70 pl-8 pr-8 text-sm transition-colors focus-visible:border-emerald-500/60"
+                                        className="h-9 rounded-lg border-border/80 bg-background pl-8 pr-8 text-sm transition-colors focus-visible:border-emerald-500/60"
                                     />
                                     {search && (
                                         <button
@@ -1468,7 +1455,7 @@ export default function InvoicesTrackerClient() {
                                         setSortBy(v as SortOption)
                                     }
                                 >
-                                    <SelectTrigger className="h-9 w-full rounded-lg border-border/80 bg-background/70 sm:w-44">
+                                    <SelectTrigger className="h-9 w-full rounded-lg border-border/80 bg-background sm:w-44">
                                         <SelectValue placeholder="Sort by" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -1524,13 +1511,13 @@ export default function InvoicesTrackerClient() {
                                 className="space-y-2.5 p-4"
                                 aria-busy="true"
                             >
-                                <Skeleton className="h-14 w-full rounded-xl" />
-                                <Skeleton className="h-14 w-full rounded-xl" />
-                                <Skeleton className="h-14 w-full rounded-xl" />
+                                <Skeleton className="h-14 w-full rounded-md" />
+                                <Skeleton className="h-14 w-full rounded-md" />
+                                <Skeleton className="h-14 w-full rounded-md" />
                             </div>
                         ) : savedInvoices.length === 0 ? (
                             <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
-                                <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                                <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
                                     <FileText className="h-7 w-7" />
                                 </div>
                                 <h2 className="mt-4 text-base font-semibold text-foreground">
@@ -1546,7 +1533,7 @@ export default function InvoicesTrackerClient() {
                                         type="button"
                                         variant="outline"
                                         size="sm"
-                                        className="tracker-press"
+                                        className=""
                                         onClick={() =>
                                             void handleSaveActiveForm()
                                         }
@@ -1558,7 +1545,7 @@ export default function InvoicesTrackerClient() {
                                         asChild
                                         variant="brand"
                                         size="sm"
-                                        className="tracker-press tracker-cta-shimmer"
+                                        className=""
                                     >
                                         <Link href="/">
                                             Go to Invoice Builder
@@ -1568,7 +1555,7 @@ export default function InvoicesTrackerClient() {
                             </div>
                         ) : filteredAndSorted.length === 0 ? (
                             <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
-                                <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-border/80 bg-muted/60 text-muted-foreground">
+                                <div className="flex h-11 w-11 items-center justify-center rounded-md border border-border/80 bg-muted/60 text-muted-foreground">
                                     <Search className="h-5 w-5" />
                                 </div>
                                 <p className="mt-3 text-sm font-medium text-foreground">
@@ -1582,7 +1569,7 @@ export default function InvoicesTrackerClient() {
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    className="tracker-press mt-4 h-8 text-xs"
+                                    className="mt-4 h-8 text-xs"
                                     onClick={() => {
                                         setFilter("all");
                                         setSearch("");
@@ -1629,9 +1616,7 @@ export default function InvoicesTrackerClient() {
                                                         total,
                                                         paid,
                                                         outstanding,
-                                                    },
-                                                    rowIdx
-                                                ) => {
+                                                    }) => {
                                                     const paidPct =
                                                         total > 0
                                                             ? Math.min(
@@ -1646,11 +1631,8 @@ export default function InvoicesTrackerClient() {
                                                     return (
                                                         <tr
                                                             key={`${invoice.details.invoiceNumber}-${index}`}
-                                                            style={{
-                                                                animationDelay: `${Math.min(rowIdx * 35, 280)}ms`,
-                                                            }}
                                                             className={cn(
-                                                                "tracker-row-enter group border-l-2 transition-colors duration-150 hover:bg-muted/35",
+                                                                "group border-l-2 transition-colors duration-150 hover:bg-muted/35",
                                                                 ROW_ACCENT[
                                                                     effective
                                                                 ]
@@ -1781,7 +1763,7 @@ export default function InvoicesTrackerClient() {
                                                                             type="button"
                                                                             variant="outline"
                                                                             size="sm"
-                                                                            className="tracker-press h-8 border-border/80 bg-background/60 px-2.5 text-xs"
+                                                                            className="h-8 border-border/80 bg-background px-2.5 text-xs"
                                                                             onClick={() =>
                                                                                 void handleStatusChange(
                                                                                     invoice
@@ -1799,7 +1781,7 @@ export default function InvoicesTrackerClient() {
                                                                             type="button"
                                                                             variant="outline"
                                                                             size="sm"
-                                                                            className="tracker-press h-8 border-emerald-600/35 bg-emerald-500/[0.06] px-2.5 text-xs text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
+                                                                            className="h-8 border-emerald-600/35 bg-emerald-500/[0.06] px-2.5 text-xs text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
                                                                             onClick={() =>
                                                                                 void handleStatusChange(
                                                                                     invoice
@@ -1849,7 +1831,7 @@ export default function InvoicesTrackerClient() {
                                                                                         type="button"
                                                                                         variant="ghost"
                                                                                         size="icon"
-                                                                                        className="tracker-press h-8 w-8 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400"
+                                                                                        className="h-8 w-8 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400"
                                                                                         aria-label={`Send WhatsApp reminder for ${invoice.details.invoiceNumber}`}
                                                                                         onClick={() =>
                                                                                             handleWhatsAppReminder(
@@ -1874,7 +1856,7 @@ export default function InvoicesTrackerClient() {
                                                                                 type="button"
                                                                                 variant="ghost"
                                                                                 size="icon"
-                                                                                className="tracker-press h-8 w-8 text-muted-foreground hover:bg-accent hover:text-foreground"
+                                                                                className="h-8 w-8 text-muted-foreground hover:bg-accent hover:text-foreground"
                                                                                 aria-label={`Open invoice ${invoice.details.invoiceNumber} in builder`}
                                                                                 onClick={() =>
                                                                                     handleEditInBuilder(
@@ -1898,7 +1880,7 @@ export default function InvoicesTrackerClient() {
                                                                                 type="button"
                                                                                 variant="ghost"
                                                                                 size="icon"
-                                                                                className="tracker-press h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                                                                className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                                                                                 aria-label={`Delete invoice ${invoice.details.invoiceNumber}`}
                                                                                 onClick={() =>
                                                                                     setPendingDeleteInvoice(
@@ -1937,9 +1919,7 @@ export default function InvoicesTrackerClient() {
                                                 total,
                                                 paid,
                                                 outstanding,
-                                            },
-                                            rowIdx
-                                        ) => {
+                                            }) => {
                                             const paidPct =
                                                 total > 0
                                                     ? Math.min(
@@ -1953,11 +1933,8 @@ export default function InvoicesTrackerClient() {
                                             return (
                                                 <div
                                                     key={`${invoice.details.invoiceNumber}-${index}`}
-                                                    style={{
-                                                        animationDelay: `${Math.min(rowIdx * 40, 240)}ms`,
-                                                    }}
                                                     className={cn(
-                                                        "tracker-row-enter space-y-3 rounded-xl border border-border/80 border-l-2 bg-background/70 p-3.5 shadow-sm",
+                                                        "space-y-3 rounded-md border border-border/80 border-l-2 bg-background p-3.5 shadow-sm",
                                                         ROW_ACCENT[effective]
                                                     )}
                                                 >
@@ -2061,7 +2038,7 @@ export default function InvoicesTrackerClient() {
                                                                 type="button"
                                                                 variant="outline"
                                                                 size="sm"
-                                                                className="tracker-press h-8 px-2.5 text-xs"
+                                                                className="h-8 px-2.5 text-xs"
                                                                 onClick={() =>
                                                                     void handleStatusChange(
                                                                         invoice
@@ -2078,7 +2055,7 @@ export default function InvoicesTrackerClient() {
                                                                 type="button"
                                                                 variant="outline"
                                                                 size="sm"
-                                                                className="tracker-press h-8 border-emerald-600/35 bg-emerald-500/[0.06] px-2.5 text-xs text-emerald-700 dark:text-emerald-300"
+                                                                className="h-8 border-emerald-600/35 bg-emerald-500/[0.06] px-2.5 text-xs text-emerald-700 dark:text-emerald-300"
                                                                 onClick={() =>
                                                                     void handleStatusChange(
                                                                         invoice
@@ -2118,7 +2095,7 @@ export default function InvoicesTrackerClient() {
                                                                     type="button"
                                                                     variant="outline"
                                                                     size="sm"
-                                                                    className="tracker-press h-8 px-2.5 text-xs"
+                                                                    className="h-8 px-2.5 text-xs"
                                                                     onClick={() =>
                                                                         handleWhatsAppReminder(
                                                                             invoice
@@ -2134,7 +2111,7 @@ export default function InvoicesTrackerClient() {
                                                             type="button"
                                                             variant="ghost"
                                                             size="sm"
-                                                            className="tracker-press h-8 px-2.5 text-xs"
+                                                            className="h-8 px-2.5 text-xs"
                                                             onClick={() =>
                                                                 handleEditInBuilder(
                                                                     invoice
@@ -2148,7 +2125,7 @@ export default function InvoicesTrackerClient() {
                                                             type="button"
                                                             variant="ghost"
                                                             size="sm"
-                                                            className="tracker-press h-8 px-2.5 text-xs text-destructive"
+                                                            className="h-8 px-2.5 text-xs text-destructive"
                                                             aria-label={`Delete invoice ${invoice.details.invoiceNumber}`}
                                                             onClick={() =>
                                                                 setPendingDeleteInvoice(

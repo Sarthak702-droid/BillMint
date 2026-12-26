@@ -17,7 +17,10 @@ import {
 } from "lucide-react";
 
 import { Link } from "@/i18n/navigation";
+import ExpiryNoticeCard from "@/app/components/layout/ExpiryNoticeCard";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { toast } from "@/components/ui/use-toast";
 import { useEntitlement } from "@/hooks/useEntitlement";
 import {
@@ -232,7 +235,7 @@ export default function PricingClient() {
             <main className="container flex min-h-[60vh] items-center justify-center py-14">
                 <div
                     data-testid="pricing-blocked-user"
-                    className="w-full max-w-md rounded-2xl border border-border bg-card p-8 text-center shadow-card"
+                    className="w-full max-w-md rounded-lg border border-border bg-card p-8 text-center shadow-card"
                 >
                     <Lock className="mx-auto h-10 w-10 text-muted-foreground" />
                     <h1 className="mt-4 text-xl font-bold text-foreground">
@@ -277,7 +280,7 @@ export default function PricingClient() {
 
     return (
         <main className="min-h-[calc(100dvh-8rem)] bg-background">
-            <div className="container py-12 md:py-16">
+            <div className="container py-8 md:py-10">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <Link
                         href="/"
@@ -299,7 +302,7 @@ export default function PricingClient() {
 
                 {/* PAID SUBSCRIBER VIEW: Hide generic pricing sales page! Show clean subscription card + expiry/cancel notice */}
                 {isPro && !showAllPlans ? (
-                    <div className="mx-auto mt-10 max-w-3xl space-y-6">
+                    <div className="mt-8 max-w-4xl space-y-6">
                         <div className="text-center">
                             <div
                                 className={`inline-flex flex-wrap items-center justify-center gap-2 rounded-full border px-4 py-1.5 text-sm ${
@@ -339,69 +342,27 @@ export default function PricingClient() {
                         </div>
 
                         {expiryCopy && (
-                            <div
-                                className={`rounded-2xl border p-5 ${
-                                    expiryCopy.severity === "amber"
-                                        ? "border-amber-500 bg-amber-500 text-slate-950"
-                                        : "border-[#b81224] bg-[#E23744] text-white"
-                                }`}
-                            >
-                                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                    <div>
-                                        <p className="text-sm font-bold">
-                                            {expiryCopy.headline}
-                                        </p>
-                                        <p className="mt-0.5 text-xs opacity-90">
-                                            {expiryCopy.subtext}
-                                        </p>
-                                    </div>
-                                    {expiryCopy.ctaAction === "resume" ? (
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            disabled={resuming}
-                                            className="bg-slate-950 text-white hover:bg-slate-800"
-                                            onClick={() => void handleResumeSubscription()}
-                                        >
-                                            {resuming ? (
-                                                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                                            ) : (
-                                                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                                            )}
-                                            Resume Plan
-                                        </Button>
-                                    ) : (
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            className={
-                                                expiryCopy.severity === "amber"
-                                                    ? "bg-slate-950 text-white hover:bg-slate-800"
-                                                    : "bg-white text-[#E23744] hover:bg-red-50"
-                                            }
-                                            onClick={() =>
-                                                openCheckout(
-                                                    plan === "agency"
-                                                        ? "agency"
-                                                        : plan === "pro_monthly"
-                                                          ? "pro_monthly"
-                                                          : "pro_yearly",
-                                                    plan === "pro_monthly"
-                                                        ? "monthly"
-                                                        : "yearly"
-                                                )
-                                            }
-                                        >
-                                            <Zap className="mr-1.5 h-3.5 w-3.5" />
-                                            Recharge Now
-                                        </Button>
-                                    )}
-                                </div>
-                            </div>
+                            <ExpiryNoticeCard
+                                copy={expiryCopy}
+                                resuming={resuming}
+                                onResume={() => void handleResumeSubscription()}
+                                onRecharge={() =>
+                                    openCheckout(
+                                        plan === "agency"
+                                            ? "agency"
+                                            : plan === "pro_monthly"
+                                              ? "pro_monthly"
+                                              : "pro_yearly",
+                                        plan === "pro_monthly"
+                                            ? "monthly"
+                                            : "yearly"
+                                    )
+                                }
+                            />
                         )}
 
                         <section
-                            className={`rounded-2xl border-2 bg-card p-7 shadow-card ${
+                            className={`rounded-lg border-2 bg-card p-7 shadow-card ${
                                 cancelAtPeriodEnd
                                     ? "border-amber-500/70"
                                     : "border-emerald-600/60 dark:border-emerald-500/50"
@@ -619,9 +580,9 @@ export default function PricingClient() {
                         </div>
 
                         {/* Tier cards */}
-                        <div className="mx-auto mt-12 grid max-w-6xl gap-6 lg:grid-cols-3">
+                        <div className="mt-10 grid gap-5 lg:grid-cols-3">
                             {/* Free */}
-                            <section className="flex flex-col rounded-2xl border border-border bg-card p-7">
+                            <section className="flex flex-col rounded-lg border border-border bg-card p-7">
                                 <div>
                                     <h2 className="text-lg font-semibold text-foreground">
                                         Free
@@ -654,7 +615,7 @@ export default function PricingClient() {
                             </section>
 
                             {/* Pro (Recommended) */}
-                            <section className="relative flex flex-col rounded-2xl border-2 border-emerald-600 bg-card p-7 shadow-lg dark:border-emerald-500">
+                            <section className="relative flex flex-col rounded-lg border-2 border-emerald-600 bg-card p-7 shadow-lg dark:border-emerald-500">
                                 <span className="absolute -top-3 left-6 rounded-md bg-emerald-700 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-white dark:bg-emerald-600">
                                     {tier === "pro" ? "Current Plan" : "Recommended"}
                                 </span>
@@ -720,7 +681,7 @@ export default function PricingClient() {
 
                             {/* Agency */}
                             <section
-                                className={`relative flex flex-col rounded-2xl bg-card p-7 ${
+                                className={`relative flex flex-col rounded-lg bg-card p-7 ${
                                     tier === "agency"
                                         ? "border-2 border-emerald-600 shadow-lg dark:border-emerald-500"
                                         : "border border-border"
@@ -779,11 +740,11 @@ export default function PricingClient() {
                         </div>
 
                         {/* Founding Lifetime banner */}
-                        <div className="mx-auto mt-10 max-w-6xl rounded-2xl border border-border bg-[#0F172A] p-6 text-slate-100 md:flex md:items-center md:justify-between md:p-8 dark:border-slate-700">
+                        <div className="mt-8 rounded-lg border border-border bg-slate-900 p-6 text-slate-100 shadow-card md:flex md:items-center md:justify-between dark:border-slate-700">
                             <div>
-                                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+                                <Badge variant="secondary" className="bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20">
                                     First 100 freelancers
-                                </span>
+                                </Badge>
                                 <h2 className="mt-2 text-2xl font-bold tracking-tight">
                                     Founding Lifetime —{" "}
                                     <span className="tabular-nums text-emerald-400">
@@ -822,7 +783,7 @@ export default function PricingClient() {
                         </div>
 
                         {/* Trust card */}
-                        <div className="mx-auto mt-8 max-w-6xl rounded-2xl border border-border bg-card p-6 md:p-8">
+                        <Card className="mt-6"><CardContent className="p-6">
                             <div className="flex flex-col gap-4 md:flex-row md:items-start">
                                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground">
                                     <ShieldCheck className="h-5 w-5" />
@@ -842,7 +803,7 @@ export default function PricingClient() {
                                     </p>
                                 </div>
                             </div>
-                        </div>
+                        </CardContent></Card>
                     </>
                 )}
             </div>
