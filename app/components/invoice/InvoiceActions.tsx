@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 
 // RHF
 import { useFormContext } from "react-hook-form";
@@ -32,6 +33,7 @@ import { useTranslationContext } from "@/contexts/TranslationContext";
 import { buildWhatsAppShareUrl } from "@/lib/helpers";
 
 // Hooks
+import { useEntitlement } from "@/hooks/useEntitlement";
 import { useIsDesktop } from "@/hooks/useMediaQuery";
 
 // Types
@@ -45,6 +47,7 @@ import {
     BookmarkIcon,
     FolderUp,
     Import,
+    Link2,
     ListChecks,
     Maximize2,
     MessageCircle,
@@ -55,11 +58,40 @@ import {
     RotateCcw,
 } from "lucide-react";
 
+const LiveLinkModal = dynamic(
+    () => import("@/app/components/modals/invoice/LiveLinkModal"),
+    { ssr: false }
+);
+
+const ProModal = dynamic(
+    () => import("@/app/components/modals/pro/ProModal"),
+    { ssr: false }
+);
+
 const InvoiceActions = () => {
     const { invoicePdfLoading, newInvoice, saveInvoice } = useInvoiceContext();
     const { getValues } = useFormContext<InvoiceType>();
 
     const { _t } = useTranslationContext();
+    const [liveLinkOwnerId, setLiveLinkOwnerId] = useState<string | null | undefined>(
+        undefined
+    );
+    const [proModalOpen, setProModalOpen] = useState(false);
+    const { boundUserId, workspaceOwnerId, loading: entitlementLoading } = useEntitlement();
+    const liveLinkOpen =
+        liveLinkOwnerId !== undefined &&
+        (liveLinkOwnerId === (boundUserId ?? null) ||
+            (liveLinkOwnerId === "__loading__" && entitlementLoading));
+
+    useEffect(() => {
+        setLiveLinkOwnerId((prev) => {
+            if (prev === undefined) return prev;
+            if (prev === "__loading__") {
+                return entitlementLoading ? prev : boundUserId ?? null;
+            }
+            return prev !== (boundUserId ?? null) ? undefined : prev;
+        });
+    }, [boundUserId, entitlementLoading]);
 
     const handleShareWhatsApp = () => {
         const url = buildWhatsAppShareUrl(getValues());
@@ -100,6 +132,16 @@ const InvoiceActions = () => {
      */
     const secondaryActions = (
         <div className="flex flex-col gap-1">
+            <BaseButton
+                variant="ghost"
+                className="w-full justify-start"
+                disabled={invoicePdfLoading}
+                onClick={() => setLiveLinkOwnerId(entitlementLoading && !boundUserId ? "__loading__" : boundUserId ?? null)}
+            >
+                <Link2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                Live Payment Link
+            </BaseButton>
+
             <BaseButton
                 variant="ghost"
                 className="w-full justify-start"
@@ -247,6 +289,18 @@ const InvoiceActions = () => {
                         <BaseButton
                             variant="outline"
                             size="sm"
+                            tooltipLabel="Create 1-Click Live Payment Link"
+                            aria-label="Live Payment Link"
+                            onClick={() => setLiveLinkOwnerId(entitlementLoading && !boundUserId ? "__loading__" : boundUserId ?? null)}
+                            data-testid="builder-live-link-btn"
+                        >
+                            <Link2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            <span>Live Link</span>
+                        </BaseButton>
+
+                        <BaseButton
+                            variant="outline"
+                            size="sm"
                             tooltipLabel="Share on WhatsApp"
                             aria-label="Share on WhatsApp"
                             onClick={handleShareWhatsApp}
@@ -314,6 +368,28 @@ const InvoiceActions = () => {
                     </div>
                 </div>
             </div>
+
+            {liveLinkOpen && (
+                <LiveLinkModal
+                    key={`${workspaceOwnerId ?? boundUserId ?? "anon"}:${boundUserId ?? "anon"}:${getValues().details?.invoiceNumber ?? ""}`}
+                    open={liveLinkOpen}
+                    onOpenChange={(open) => {
+                        if (!open) setLiveLinkOwnerId(undefined);
+                    }}
+                    invoice={getValues()}
+                    onOpenProModal={() => setProModalOpen(true)}
+                />
+            )}
+
+            {proModalOpen && (
+                <ProModal
+                    open={proModalOpen}
+                    onOpenChange={setProModalOpen}
+                    defaultPlan="pro_yearly"
+                    defaultBillingCycle="yearly"
+                    defaultFeature="Auto WhatsApp Reminders"
+                />
+            )}
         </div>
     );
 };

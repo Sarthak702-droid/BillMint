@@ -239,7 +239,7 @@ export default function TemplateFrame({
                             <span className="inline-flex items-center gap-1.5">
                                 <WatermarkMark size={13} />
                                 <span>
-                                    Issued with{" "}
+                                    ⚡ GST + UPI Invoice made in 15s on{" "}
                                     <strong className="font-semibold text-slate-800">
                                         Bill<span className="text-emerald-600">Mint</span>
                                     </strong>
@@ -249,12 +249,12 @@ export default function TemplateFrame({
                                 </span>
                             </span>
                             <a
-                                href="https://billmint.in"
+                                href="https://billmint.in/?utm_source=invoice_footer&utm_medium=pdf&utm_campaign=trojan_horse"
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="font-medium text-slate-500 no-underline hover:text-slate-800"
+                                className="font-semibold text-emerald-700 no-underline hover:text-emerald-900"
                             >
-                                billmint.in · Free GST &amp; UPI Invoicing
+                                Try Free → billmint.in
                             </a>
                         </div>
                     </div>

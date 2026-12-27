@@ -55,6 +55,7 @@ const FREE_FEATURES = [
 
 const PRO_FEATURES = [
     "Everything in Free, plus:",
+    "1-Click Live Payment Link (billmint.in/i/...) + View Tracking",
     "Cloud Sync across laptop & phone",
     "Paid / Unpaid / Overdue invoice tracker",
     "Auto WhatsApp & email payment reminders",
