@@ -11,6 +11,7 @@ export type PlanFeature =
   | "remove_watermark"
   | "payment_tracker"
   | "ca_pack"
+  | "live_payment_links"
   | "cloud_sync"
   | "recurring_invoices"
   | "auto_reminders"
@@ -103,6 +104,9 @@ export function getPlanCapabilities(tier: PlanTier): PlanCapabilities {
     payment_tracker: true,
     // Monthly CA GST Zip Pack (PDFs + GSTR-ready CSV) is strictly Pro/Agency.
     ca_pack: isPro,
+    // 1-Click Live Payment Link (/i/[slug]) + view tracking is Pro/Agency by default
+    // (flippable via public.plan_features without a code deploy).
+    live_payment_links: isPro,
     cloud_sync: isPro,
     recurring_invoices: isPro,
     auto_reminders: isPro,

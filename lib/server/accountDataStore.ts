@@ -25,6 +25,7 @@ export type AccountExportBundle = {
     unavailableTables: string[];
     data: {
         cloudInvoices: Array<Record<string, unknown>>;
+        paymentLinks: Array<Record<string, unknown>>;
         cloudSyncSnapshot: Record<string, unknown> | null;
         recurringSchedules: Array<Record<string, unknown>>;
         recurringEmailOutbox: Array<Record<string, unknown>>;
@@ -124,6 +125,7 @@ export async function exportAccountData(
     };
 
     const [
+        paymentLinks,
         cloudInvoices,
         cloudSyncSnapshot,
         recurringSchedules,
@@ -142,6 +144,42 @@ export async function exportAccountData(
         auditLogsOwned,
         auditLogsActor,
     ] = await Promise.all([
+        (async (): Promise<Record<string, unknown>[]> => {
+            const PAGE_SIZE = 500;
+            const rows: Record<string, unknown>[] = [];
+            let cursorCreatedAt: string | null = null;
+            let cursorId: string | null = null;
+            for (;;) {
+                let query = supabase
+                    .from("invoice_payment_links")
+                    .select(
+                        "id, slug, invoice_number, invoice_snapshot, payment_status, paid_amount, total_amount, currency, due_date, hide_branding, is_active, revoked_at, view_count, unique_viewer_count, upi_click_count, first_viewed_at, last_viewed_at, last_upi_click_at, created_at, updated_at"
+                    )
+                    .eq("workspace_owner_id", userId)
+                    .order("created_at", { ascending: false })
+                    .order("id", { ascending: false })
+                    .limit(PAGE_SIZE);
+                if (cursorCreatedAt && cursorId) {
+                    query = query.or(
+                        `created_at.lt.${cursorCreatedAt},and(created_at.eq.${cursorCreatedAt},id.lt.${cursorId})`
+                    );
+                }
+                const res = await query;
+                if (res.error) {
+                    console.warn("[billmint:export] invoice_payment_links query error:", res.error.message);
+                    unavailableTables.push("invoice_payment_links");
+                    return [];
+                }
+                const page = (res.data as Record<string, unknown>[] | null) ?? [];
+                rows.push(...page);
+                if (page.length < PAGE_SIZE) break;
+                const last = page[page.length - 1];
+                cursorCreatedAt = typeof last.created_at === "string" ? last.created_at : null;
+                cursorId = typeof last.id === "string" ? last.id : null;
+                if (!cursorCreatedAt || !cursorId) break;
+            }
+            return rows;
+        })(),
         safeMany(
             "cloud_invoices",
             supabase
@@ -405,6 +443,7 @@ export async function exportAccountData(
             unavailableTables: uniqueUnavailable,
             data: {
                 cloudInvoices,
+                paymentLinks,
                 cloudSyncSnapshot,
                 recurringSchedules,
                 recurringEmailOutbox,
@@ -472,6 +511,38 @@ export async function hardDeleteAccountData(
         for (const [k, v] of Object.entries(payload.counts)) {
             counts[k] = Number(v ?? 0) || 0;
         }
+    }
+
+    // Atomically remove live payment links (and cascade-delete invoice_link_views)
+    // under the same advisory lock used by hard_delete_user_account, placing a
+    // short-lived erasure marker so in-flight link writes cannot recreate them.
+    const linksRpc = await supabase.rpc("erase_workspace_payment_links", {
+        p_workspace_owner_id: user.id,
+    });
+    if (linksRpc.error) {
+        if (isMissingSchemaError(linksRpc.error)) {
+            const linksDel = await supabase
+                .from("invoice_payment_links")
+                .delete({ count: "exact" })
+                .eq("workspace_owner_id", user.id);
+            if (linksDel.error && !isMissingSchemaError(linksDel.error)) {
+                console.error("[billmint:delete-account] invoice_payment_links delete error:", linksDel.error.message);
+                return {
+                    ok: false,
+                    error: "Account erasure partially completed, but live payment links could not be deleted. Please retry erasure or contact privacy@billmint.in.",
+                };
+            } else if (typeof linksDel.count === "number") {
+                counts.invoice_payment_links = linksDel.count;
+            }
+        } else {
+            console.error("[billmint:delete-account] erase_workspace_payment_links error:", linksRpc.error.message);
+            return {
+                ok: false,
+                error: "Account erasure partially completed, but live payment links could not be deleted. Please retry erasure or contact privacy@billmint.in.",
+            };
+        }
+    } else if (typeof linksRpc.data === "number") {
+        counts.invoice_payment_links = linksRpc.data;
     }
 
     return {

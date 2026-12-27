@@ -11,6 +11,7 @@ const VALID_FEATURES = new Set<PlanFeature>([
     "remove_watermark",
     "payment_tracker",
     "ca_pack",
+    "live_payment_links",
     "cloud_sync",
     "recurring_invoices",
     "auto_reminders",

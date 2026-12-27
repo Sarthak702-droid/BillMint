@@ -192,8 +192,8 @@
     padding: 0 !important;
   }
 
-  header,
-  footer,
+  header:not(.invoice-live-preview header, .billmint-print-sheet header, [data-live-invoice-sheet] header),
+  footer:not(.invoice-live-preview footer, .billmint-print-sheet footer, [data-live-invoice-sheet] footer),
   .print-hidden,
   [data-print-hide] {
     display: none !important;

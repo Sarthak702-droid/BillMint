@@ -63,6 +63,12 @@ import {
 } from "@/lib/invoiceTracker";
 import { cn } from "@/lib/utils";
 import { useEntitlement } from "@/hooks/useEntitlement";
+import {
+    fetchWorkspacePaymentLinks,
+    formatRelativeViewTime,
+    updatePaymentLinkStatus,
+    type PaymentLinkSummary,
+} from "@/lib/paymentLink";
 import type { InvoiceType } from "@/types";
 import {
     AlertTriangle,
@@ -77,7 +83,9 @@ import {
     CloudOff,
     Crown,
     ExternalLink,
+    Eye,
     FileText,
+    Link2,
     IndianRupee,
     Layers,
     LifeBuoy,
@@ -102,6 +110,11 @@ const ProModal = dynamic(
 
 const CaPackModal = dynamic(
     () => import("@/app/components/modals/invoice/CaPackModal"),
+    { ssr: false }
+);
+
+const LiveLinkModal = dynamic(
+    () => import("@/app/components/modals/invoice/LiveLinkModal"),
     { ssr: false }
 );
 
@@ -528,8 +541,10 @@ export default function InvoicesTrackerClient() {
     const {
         isPro: proActive,
         isAgency,
+        capabilities,
         authenticated,
         boundUserId,
+        workspaceOwnerId,
         portalRole,
         isTeamMember,
     } = useEntitlement();
@@ -540,6 +555,42 @@ export default function InvoicesTrackerClient() {
     const showProUpgradeButtons = !proActive && !isInvitedUser;
     const [proModalOpen, setProModalOpen] = useState(false);
     const [caPackOpen, setCaPackOpen] = useState(false);
+    const [liveLinksByNo, setLiveLinksByNo] = useState<
+        Record<string, PaymentLinkSummary>
+    >({});
+    const liveLinksRef = useRef<Record<string, PaymentLinkSummary>>({});
+    liveLinksRef.current = liveLinksByNo;
+    const [activeLiveLink, setActiveLiveLink] = useState<{
+        ownerId: string | null;
+        invoiceNumber: string;
+        invoice: InvoiceType;
+    } | null>(null);
+    const savedInvoicesRef = useRef<InvoiceType[]>(savedInvoices);
+    savedInvoicesRef.current = savedInvoices;
+    const accountEpochRef = useRef(0);
+    const mutatedLinkInvoicesRef = useRef<
+        Record<number, Map<string, { status?: PaymentStatus; paidAmount?: number }>>
+    >({});
+    const revokedLinkSlugsRef = useRef<Set<string>>(new Set());
+    const markLinkMutated = (
+        epoch: number,
+        invoiceNumber: string,
+        committed?: { status: PaymentStatus; paidAmount?: number }
+    ) => {
+        if (!invoiceNumber) return;
+        let bucket = mutatedLinkInvoicesRef.current[epoch];
+        if (!bucket) {
+            bucket = new Map();
+            mutatedLinkInvoicesRef.current[epoch] = bucket;
+        }
+        if (committed) {
+            bucket.set(invoiceNumber, committed);
+        } else if (!bucket.has(invoiceNumber)) {
+            bucket.set(invoiceNumber, {});
+        }
+    };
+    const linkSyncSeqRef = useRef<Record<string, number>>({});
+    const linkSyncChainRef = useRef<Record<string, Promise<void>>>({});
     const [recurringOpen, setRecurringOpen] = useState(false);
     const [remindersOpen, setRemindersOpen] = useState(false);
     const [brandsOpen, setBrandsOpen] = useState(false);
@@ -566,6 +617,125 @@ export default function InvoicesTrackerClient() {
             document.removeEventListener("visibilitychange", syncDay);
         };
     }, []);
+
+    useEffect(() => {
+        // Bump monotonic account epoch and clear all link state on EVERY account switch
+        // (including direct switches between two entitled accounts).
+        const epoch = ++accountEpochRef.current;
+        setActiveLiveLink(null);
+        setLiveLinksByNo({});
+        linkSyncChainRef.current = {};
+        mutatedLinkInvoicesRef.current = { [epoch]: new Map() };
+        revokedLinkSlugsRef.current = new Set();
+        liveLinksRef.current = {};
+        if (!authenticated || !boundUserId) {
+            return;
+        }
+        let active = true;
+        void fetchWorkspacePaymentLinks({ expectedUserId: boundUserId }).then(
+            (res) => {
+                if (!active || epoch !== accountEpochRef.current || !res.ok) {
+                    return;
+                }
+                const mutated = mutatedLinkInvoicesRef.current[epoch];
+                const discovered: PaymentLinkSummary[] = [];
+                const toReconcile: PaymentLinkSummary[] = [];
+                for (const link of res.links) {
+                    if (revokedLinkSlugsRef.current.has(link.slug)) {
+                        continue;
+                    }
+                    discovered.push(link);
+                    if (mutated?.has(link.invoiceNumber)) {
+                        toReconcile.push(link);
+                    }
+                }
+                // Keep setLiveLinksByNo pure: retain discovered links immediately so
+                // subsequent status changes join the same per-invoice sync queue.
+                const nextRefMap: Record<string, PaymentLinkSummary> = {
+                    ...liveLinksRef.current,
+                };
+                for (const link of discovered) {
+                    if (revokedLinkSlugsRef.current.has(link.slug)) continue;
+                    if (nextRefMap[link.invoiceNumber]) continue;
+                    nextRefMap[link.invoiceNumber] = link;
+                }
+                liveLinksRef.current = nextRefMap;
+                setLiveLinksByNo((prev) => {
+                    const next: Record<string, PaymentLinkSummary> = { ...prev };
+                    for (const link of discovered) {
+                        if (revokedLinkSlugsRef.current.has(link.slug)) continue;
+                        if (next[link.invoiceNumber]) continue;
+                        next[link.invoiceNumber] = link;
+                    }
+                    return next;
+                });
+                // If the user changed status while the initial list fetch was in flight,
+                // push the current local status now that we know the link slug.
+                if (capabilities.live_payment_links) for (const link of toReconcile) {
+                    const syncKeyCheck = `${epoch}:${link.invoiceNumber}`;
+                    if ((linkSyncSeqRef.current[syncKeyCheck] ?? 0) > 0) {
+                        continue;
+                    }
+                    const record = mutated?.get(link.invoiceNumber);
+                    const localInv = savedInvoicesRef.current.find(
+                        (item) => item.details.invoiceNumber === link.invoiceNumber
+                    );
+                    const localStatus =
+                        record?.status ??
+                        (localInv ? getStoredPaymentStatus(localInv) : undefined);
+                    if (!localStatus) continue;
+                    const localPaid =
+                        localStatus === "paid"
+                            ? link.totalAmount
+                            : localStatus === "partial"
+                              ? record?.paidAmount ?? (localInv ? getPaidAmount(localInv) : 0)
+                              : 0;
+                    const syncKey = `${epoch}:${link.invoiceNumber}`;
+                    const nextSeq = (linkSyncSeqRef.current[syncKey] ?? 0) + 1;
+                    linkSyncSeqRef.current[syncKey] = nextSeq;
+                    const syncUserId = boundUserId;
+                    const prevChain = linkSyncChainRef.current[syncKey] ?? Promise.resolve();
+                    const nextChain = prevChain
+                        .catch(() => undefined)
+                        .then(async () => {
+                            if (epoch !== accountEpochRef.current) return;
+                            const syncRes = await updatePaymentLinkStatus({
+                                slug: link.slug,
+                                paymentStatus: localStatus,
+                                paidAmount: localPaid,
+                                expectedUserId: syncUserId,
+                            });
+                            if (
+                                epoch !== accountEpochRef.current ||
+                                linkSyncSeqRef.current[syncKey] !== nextSeq
+                            ) {
+                                return;
+                            }
+                            if (syncRes.ok) {
+                                liveLinksRef.current = {
+                                    ...liveLinksRef.current,
+                                    [link.invoiceNumber]: syncRes.link,
+                                };
+                                setLiveLinksByNo((prev) => ({
+                                    ...prev,
+                                    [link.invoiceNumber]: syncRes.link,
+                                }));
+                            } else {
+                                toast({
+                                    variant: "destructive",
+                                    title: "Live link not synced",
+                                    description: `${link.invoiceNumber} status saved locally, but the live payment link failed to update (${syncRes.error}). Open the link and click Sync Latest Edits to retry.`,
+                                });
+                            }
+                        });
+                    linkSyncChainRef.current[syncKey] = nextChain;
+                }
+            }
+        );
+        return () => {
+            active = false;
+        };
+    }, [authenticated, capabilities.live_payment_links, boundUserId, workspaceOwnerId]);
 
     const summary = useMemo(() => {
         void dayKey;
@@ -714,6 +884,7 @@ export default function InvoicesTrackerClient() {
         status: PaymentStatus,
         partialAmount?: number
     ): Promise<boolean> => {
+        const startEpoch = accountEpochRef.current;
         const res = await updateInvoiceStatus(
             invoiceNumber,
             status,
@@ -737,6 +908,71 @@ export default function InvoicesTrackerClient() {
                     ? "Moved to Draft"
                     : "Marked as Unpaid";
         toast({ title: label });
+        if (startEpoch !== accountEpochRef.current) {
+            return true;
+        }
+        if (authenticated && capabilities.live_payment_links) {
+            markLinkMutated(accountEpochRef.current, invoiceNumber, {
+                status: effectiveResultStatus,
+                paidAmount: partialAmount,
+            });
+        }
+        const existingLink = liveLinksRef.current[invoiceNumber];
+        if (existingLink && authenticated && capabilities.live_payment_links) {
+            const syncEpoch = accountEpochRef.current;
+            const syncKey = `${syncEpoch}:${invoiceNumber}`;
+            const nextSeq = (linkSyncSeqRef.current[syncKey] ?? 0) + 1;
+            linkSyncSeqRef.current[syncKey] = nextSeq;
+            markLinkMutated(syncEpoch, invoiceNumber, {
+                status: effectiveResultStatus,
+                paidAmount: partialAmount,
+            });
+            const syncUserId = boundUserId;
+            const nextPaidAmount =
+                effectiveResultStatus === "paid"
+                    ? existingLink.totalAmount
+                    : effectiveResultStatus === "partial"
+                      ? partialAmount ?? existingLink.paidAmount
+                      : 0;
+            // Serialize per-(account, invoice) writes so rapid Paid -> Unpaid updates
+            // arrive at the server strictly in order.
+            const prevChain = linkSyncChainRef.current[syncKey] ?? Promise.resolve();
+            const nextChain = prevChain
+                .catch(() => undefined)
+                .then(async () => {
+                    if (syncEpoch !== accountEpochRef.current) return;
+                    const syncRes = await updatePaymentLinkStatus({
+                        slug: existingLink.slug,
+                        paymentStatus: effectiveResultStatus,
+                        paidAmount: nextPaidAmount,
+                        expectedUserId: syncUserId,
+                    });
+                    if (
+                        syncEpoch !== accountEpochRef.current ||
+                        linkSyncSeqRef.current[syncKey] !== nextSeq
+                    ) {
+                        return;
+                    }
+                    if (syncRes.ok) {
+                        markLinkMutated(syncEpoch, invoiceNumber);
+                        liveLinksRef.current = {
+                            ...liveLinksRef.current,
+                            [invoiceNumber]: syncRes.link,
+                        };
+                        setLiveLinksByNo((prev) => ({
+                            ...prev,
+                            [invoiceNumber]: syncRes.link,
+                        }));
+                    } else {
+                        toast({
+                            variant: "destructive",
+                            title: "Live link not synced",
+                            description: `${invoiceNumber} status saved locally, but the live payment link failed to update (${syncRes.error}). Open the link and click Sync Latest Edits to retry.`,
+                        });
+                    }
+                });
+            linkSyncChainRef.current[syncKey] = nextChain;
+        }
         return true;
     };
 
@@ -1754,6 +1990,32 @@ export default function InvoicesTrackerClient() {
                                                                         overdueDays
                                                                     }
                                                                 />
+                                                                {(() => {
+                                                                    const live = liveLinksByNo[invoice.details.invoiceNumber];
+                                                                    if (!live) return null;
+                                                                    if (live.upiClickCount > 0) {
+                                                                        return (
+                                                                            <p className="mt-1 flex items-center gap-1 text-[10.5px] font-medium text-indigo-700 dark:text-indigo-400">
+                                                                                <Eye className="h-3 w-3 shrink-0" />
+                                                                                UPI tapped {live.lastUpiClickAt ? formatRelativeViewTime(live.lastUpiClickAt) : ""}
+                                                                            </p>
+                                                                        );
+                                                                    }
+                                                                    if (live.lastViewedAt) {
+                                                                        return (
+                                                                            <p className="mt-1 flex items-center gap-1 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400">
+                                                                                <Eye className="h-3 w-3 shrink-0" />
+                                                                                Viewed {formatRelativeViewTime(live.lastViewedAt)}
+                                                                            </p>
+                                                                        );
+                                                                    }
+                                                                    return (
+                                                                        <p className="mt-1 flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                                                                            <Link2 className="h-3 w-3 shrink-0" />
+                                                                            Link shared
+                                                                        </p>
+                                                                    );
+                                                                })()}
                                                             </td>
 
                                                             <td className="py-3.5 pl-2 pr-5 text-right align-middle">
@@ -1819,6 +2081,28 @@ export default function InvoicesTrackerClient() {
                                                                             )
                                                                         }
                                                                     />
+
+                                                                    <Tooltip>
+                                                                        <TooltipTrigger asChild>
+                                                                            <Button
+                                                                                type="button"
+                                                                                variant="ghost"
+                                                                                size="icon"
+                                                                                className="h-8 w-8 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400"
+                                                                                aria-label={`Live payment link for ${invoice.details.invoiceNumber}`}
+                                                                                onClick={() =>
+                                                                                    setActiveLiveLink({ ownerId: boundUserId ?? null, invoiceNumber: invoice.details.invoiceNumber, invoice })
+                                                                                }
+                                                                            >
+                                                                                <Link2 className="h-4 w-4" />
+                                                                            </Button>
+                                                                        </TooltipTrigger>
+                                                                        <TooltipContent>
+                                                                            {liveLinksByNo[invoice.details.invoiceNumber]
+                                                                                ? "View Live Payment Link & Stats"
+                                                                                : "Create 1-Click Live Payment Link"}
+                                                                        </TooltipContent>
+                                                                    </Tooltip>
 
                                                                     {effective !==
                                                                         "paid" &&
@@ -2089,6 +2373,19 @@ export default function InvoicesTrackerClient() {
                                                             }
                                                         />
 
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="sm"
+                                                            className="h-8 px-2.5 text-xs"
+                                                            onClick={() =>
+                                                                setActiveLiveLink({ ownerId: boundUserId ?? null, invoiceNumber: invoice.details.invoiceNumber, invoice })
+                                                            }
+                                                        >
+                                                            <Link2 className="mr-1 h-3.5 w-3.5 text-emerald-600" />
+                                                            Link
+                                                        </Button>
+
                                                         {effective !== "paid" &&
                                                             effective !==
                                                                 "draft" && (
@@ -2262,6 +2559,66 @@ export default function InvoicesTrackerClient() {
                         onOpenProModal={() => setProModalOpen(true)}
                     />
                 )}
+
+                {activeLiveLink &&
+                    activeLiveLink.ownerId === (boundUserId ?? null) && (() => {
+                        const resolvedInvoice =
+                            savedInvoices.find(
+                                (item) =>
+                                    item.details.invoiceNumber ===
+                                    activeLiveLink.invoiceNumber
+                            ) ?? activeLiveLink.invoice;
+                        return (
+                            <LiveLinkModal
+                                key={`${workspaceOwnerId ?? boundUserId ?? "anon"}:${boundUserId ?? "anon"}:${activeLiveLink.invoiceNumber}`}
+                                open={true}
+                                onOpenProModal={() => setProModalOpen(true)}
+                                onOpenChange={(open) => {
+                                    if (!open) setActiveLiveLink(null);
+                                }}
+                                invoice={resolvedInvoice}
+                                paymentStatus={getStoredPaymentStatus(resolvedInvoice)}
+                                paidAmount={getPaidAmount(resolvedInvoice)}
+                                existingLink={
+                                    liveLinksByNo[activeLiveLink.invoiceNumber] ?? null
+                                }
+                                onLinkUpdated={(() => {
+                                    const capturedEpoch = accountEpochRef.current;
+                                    return (updated: PaymentLinkSummary) => {
+                                        if (capturedEpoch !== accountEpochRef.current) return;
+                                        markLinkMutated(capturedEpoch, updated.invoiceNumber);
+                                        liveLinksRef.current = {
+                                            ...liveLinksRef.current,
+                                            [updated.invoiceNumber]: updated,
+                                        };
+                                        setLiveLinksByNo((prev) => ({
+                                            ...prev,
+                                            [updated.invoiceNumber]: updated,
+                                        }));
+                                    };
+                                })()}
+                                onLinkRevoked={(() => {
+                                    const capturedEpoch = accountEpochRef.current;
+                                    return (revokedSlug: string, invNo: string) => {
+                                        if (capturedEpoch !== accountEpochRef.current) return;
+                                        revokedLinkSlugsRef.current.add(revokedSlug);
+                                        const syncKey = `${capturedEpoch}:${invNo}`;
+                                        linkSyncSeqRef.current[syncKey] =
+                                            (linkSyncSeqRef.current[syncKey] ?? 0) + 1;
+                                        markLinkMutated(capturedEpoch, invNo);
+                                        const nextRef = { ...liveLinksRef.current };
+                                        delete nextRef[invNo];
+                                        liveLinksRef.current = nextRef;
+                                        setLiveLinksByNo((prev) => {
+                                            const next = { ...prev };
+                                            delete next[invNo];
+                                            return next;
+                                        });
+                                    };
+                                })()}
+                            />
+                        );
+                    })()}
 
                 {proModalOpen && (
                     <ProModal
