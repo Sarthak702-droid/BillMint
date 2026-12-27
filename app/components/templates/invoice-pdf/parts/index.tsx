@@ -3,6 +3,7 @@ import React from "react";
 // Helpers
 import { formatDate, formatINR, formatNumberWithCommas, isDataUrl } from "@/lib/helpers";
 import { getStateLabel, isValidUpiId } from "@/lib/indianStates";
+import { parseInvoiceAmount } from "@/lib/upiEmbed";
 
 // Components
 import { UpiQrBlock } from "../UpiQrBlock";
@@ -523,7 +524,7 @@ export function TotalsBlock({
 export function PaymentBlock({ ctx }: { ctx: PartCtx }) {
     const { data, labels, scale, theme } = ctx;
     const pay = data.details.paymentInformation;
-    const totalAmount = Number(data.details.totalAmount ?? 0);
+    const totalAmount = parseInvoiceAmount(data.details.totalAmount);
     const hasQr = Boolean(
         pay?.upiId &&
             isValidUpiId(pay.upiId) &&

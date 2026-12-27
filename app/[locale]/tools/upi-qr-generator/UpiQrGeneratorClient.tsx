@@ -12,6 +12,7 @@ import { toast } from "@/components/ui/use-toast";
 // Helpers
 import { formatINR } from "@/lib/helpers";
 import { isValidUpiId } from "@/lib/indianStates";
+import { buildUpiEmbedUrl } from "@/lib/upiEmbed";
 
 // Icons
 import {
@@ -47,6 +48,17 @@ export default function UpiQrGeneratorClient({ locale }: { locale: string }) {
     const validUpi = isValidUpiId(upiId.trim());
     const parsedAmount = parseFloat(rawAmount);
     const hasAmount = Number.isFinite(parsedAmount) && parsedAmount > 0;
+
+    const embedHref = useMemo(
+        () =>
+            buildUpiEmbedUrl(locale, {
+                upiId,
+                payeeName,
+                amount: hasAmount ? parsedAmount : undefined,
+                note,
+            }),
+        [locale, upiId, payeeName, hasAmount, parsedAmount, note]
+    );
 
     const upiUri = useMemo(() => {
         const cleanUpi = upiId.trim();
@@ -283,13 +295,24 @@ export default function UpiQrGeneratorClient({ locale }: { locale: string }) {
                             </button>
                         </div>
 
-                        <Link
-                            href={`/${locale}`}
-                            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-                        >
-                            Embed QR in GST Invoice
-                            <ArrowRight className="h-4 w-4" />
-                        </Link>
+                        {embedHref ? (
+                            <Link
+                                href={embedHref}
+                                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                            >
+                                Embed QR in GST Invoice
+                                <ArrowRight className="h-4 w-4" />
+                            </Link>
+                        ) : (
+                            <button
+                                type="button"
+                                disabled
+                                className="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg bg-emerald-700/50 px-4 py-2.5 text-sm font-semibold text-white opacity-60 dark:bg-emerald-600/50"
+                            >
+                                Embed QR in GST Invoice
+                                <ArrowRight className="h-4 w-4" />
+                            </button>
+                        )}
                     </div>
                 </div>
             </div>
