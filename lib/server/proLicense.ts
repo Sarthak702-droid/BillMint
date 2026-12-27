@@ -225,17 +225,20 @@ function isMissingBindingColumnError(error: {
     code?: string;
     message?: string;
 }): boolean {
+    const isUndefinedCol =
+        error.code === "42703" || error.code === "PGRST204";
+    if (!isUndefinedCol) return false;
     const msg = error.message ?? "";
-    return (
-        error.code === "42703" &&
-        (msg.includes("user_id") || msg.includes("user_email"))
-    ) || msg.includes("user_id") || msg.includes("user_email");
+    return msg.includes("user_id") || msg.includes("user_email");
 }
 
 function isMissingCancellationColumnError(error: {
     code?: string;
     message?: string;
 }): boolean {
+    const isUndefinedCol =
+        error.code === "42703" || error.code === "PGRST204";
+    if (!isUndefinedCol) return false;
     const msg = error.message ?? "";
     return (
         msg.includes("cancel_at_period_end") ||

@@ -10,6 +10,7 @@ import {
 } from "@/lib/server/rateLimit";
 import { requireBillingOwner } from "@/lib/server/requireBillingOwner";
 import { resolveRequestEntitlement } from "@/lib/server/requirePlan";
+import { hasCancelledRecurringMandateForUser } from "@/lib/server/subscriptionStore";
 
 export const runtime = "nodejs";
 
@@ -63,6 +64,41 @@ export async function POST(req: NextRequest) {
             {
                 ok: false,
                 error: "Signed-in account changed. Please refresh before resuming.",
+            },
+            {
+                status: 409,
+                headers: {
+                    "Cache-Control": "no-store",
+                    ...buildRateLimitHeaders(limited),
+                },
+            }
+        );
+    }
+
+    // Razorpay does not allow un-cancelling a cancelled recurring AutoPay mandate.
+    // Prevent showing "auto-renew restored" when the gateway will not charge again.
+    const mandateCheck = await hasCancelledRecurringMandateForUser(user.id);
+    if (mandateCheck.lookupError) {
+        return NextResponse.json(
+            {
+                ok: false,
+                error: "Could not verify AutoPay mandate status right now. Please try again shortly.",
+            },
+            {
+                status: 503,
+                headers: {
+                    "Cache-Control": "no-store",
+                    ...buildRateLimitHeaders(limited),
+                },
+            }
+        );
+    }
+    if (mandateCheck.hasCancelled) {
+        return NextResponse.json(
+            {
+                ok: false,
+                code: "mandate_cancelled",
+                error: "Your Razorpay AutoPay mandate has already been cancelled and cannot be resumed. You will keep access until the end of your current period and can start a new subscription afterward.",
             },
             {
                 status: 409,

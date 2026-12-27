@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 
 // Nodemailer
-import nodemailer, { SendMailOptions } from "nodemailer";
+import nodemailer, { type SendMailOptions, type Transporter } from "nodemailer";
 
 // React-email
 import { render } from "@react-email/render";
@@ -27,9 +27,12 @@ import {
 // Variables
 import { NODEMAILER_EMAIL, NODEMAILER_PW } from "@/lib/variables";
 
-// Nodemailer transporter
+// Nodemailer transporter with explicit timeouts to prevent hung serverless/Docker sockets.
 const transporter = nodemailer.createTransport({
     service: "gmail",
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
     auth: {
         user: NODEMAILER_EMAIL,
         pass: NODEMAILER_PW,
@@ -48,7 +51,63 @@ const MAX_INVOICE_NUMBER_LENGTH = 50;
 
 /** Sends per client, per hour. */
 const SEND_LIMIT = 5;
+/** Sends per recipient address, per hour (prevents inbox bombing across rotated IPs). */
+const RECIPIENT_SEND_LIMIT = 3;
+/** Global hourly cap across the shared sender mailbox. */
+const GLOBAL_SEND_LIMIT = 60;
 const SEND_WINDOW_MS = 60 * 60 * 1000;
+const MAX_MULTIPART_BYTES = MAX_ATTACHMENT_BYTES + 256 * 1024;
+
+async function readBoundedFormData(req: NextRequest): Promise<FormData> {
+    const contentType = req.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().includes("multipart/form-data")) {
+        throw new SendPdfRequestError("Expected multipart/form-data request", 415);
+    }
+
+    const declaredLen = Number(req.headers.get("content-length") ?? "0");
+    if (Number.isFinite(declaredLen) && declaredLen > MAX_MULTIPART_BYTES) {
+        throw new SendPdfRequestError("The attached PDF is too large", 413);
+    }
+
+    if (!req.body) {
+        throw new SendPdfRequestError("Empty request body", 400);
+    }
+
+    const reader = req.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            total += value.byteLength;
+            if (total > MAX_MULTIPART_BYTES) {
+                await reader.cancel().catch(() => undefined);
+                throw new SendPdfRequestError("The attached PDF is too large", 413);
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+
+    const bodyBytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        bodyBytes.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+
+    try {
+        return await new Response(bodyBytes, {
+            headers: { "content-type": contentType },
+        }).formData();
+    } catch {
+        throw new SendPdfRequestError("Invalid multipart form payload", 400);
+    }
+}
 
 /** Thrown for conditions the caller should surface as a 4xx. */
 export class SendPdfRequestError extends Error {
@@ -77,6 +136,12 @@ export class SendPdfRequestError extends Error {
 export async function sendPdfToEmailService(
     req: NextRequest
 ): Promise<boolean> {
+    // Block cross-site browser relay requests.
+    const secFetchSite = req.headers.get("sec-fetch-site")?.toLowerCase();
+    if (secFetchSite === "cross-site") {
+        throw new SendPdfRequestError("Cross-site email requests are not allowed.", 403);
+    }
+
     // Check if email service is configured
     if (!isEmailConfigured()) {
         console.error(
@@ -87,6 +152,7 @@ export async function sendPdfToEmailService(
         );
     }
 
+    // Enforce per-client limit before global quota so one abusive IP cannot exhaust the relay.
     const limit = await checkRateLimit(
         `send-pdf:${getClientKey(req)}`,
         SEND_LIMIT,
@@ -99,7 +165,8 @@ export async function sendPdfToEmailService(
         );
     }
 
-    const fd = await req.formData();
+    // Stream-read with a hard byte cap before multipart parsing (blocks chunked OOM).
+    const fd = await readBoundedFormData(req);
 
     // Get form data values
     const email = fd.get("email");
@@ -113,6 +180,8 @@ export async function sendPdfToEmailService(
     if (typeof email !== "string" || !isValidEmail(email)) {
         throw new SendPdfRequestError("A valid email address is required");
     }
+
+    const normalizedRecipient = email.trim().toLowerCase();
 
     if (
         typeof invoiceNumber !== "string" ||
@@ -150,6 +219,31 @@ export async function sendPdfToEmailService(
 
     if (!safeInvoiceNumber) {
         throw new SendPdfRequestError("A valid invoice number is required");
+    }
+
+    // Reserve recipient and global quotas only after payload validation succeeds.
+    const recipientLimit = await checkRateLimit(
+        `send-pdf:to:${normalizedRecipient}`,
+        RECIPIENT_SEND_LIMIT,
+        SEND_WINDOW_MS
+    );
+    if (!recipientLimit.allowed) {
+        throw new SendPdfRequestError(
+            `Too many emails sent to this recipient. Try again in ${recipientLimit.retryAfterSeconds} seconds.`,
+            429
+        );
+    }
+
+    const globalLimit = await checkRateLimit(
+        "send-pdf:global",
+        GLOBAL_SEND_LIMIT,
+        SEND_WINDOW_MS
+    );
+    if (!globalLimit.allowed) {
+        throw new SendPdfRequestError(
+            `Email relay is temporarily busy. Try again in ${globalLimit.retryAfterSeconds} seconds.`,
+            429
+        );
     }
 
     // Get email html content
@@ -219,7 +313,7 @@ export async function sendInvoiceEmailFromServer(
         return { sent: false, deferred: true, error: "Email delivery deadline exceeded before PDF render." };
     }
 
-    let deadlineTransport: nodemailer.Transporter | null = null;
+    let deadlineTransport: Transporter | null = null;
     try {
         const { pdfs } = await renderPdfBatch(
             [

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { NextRequest } from "next/server";
 
+import { deriveHmacKey } from "@/lib/server/fieldEncryption";
 import { getClientKey } from "@/lib/server/rateLimit";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 
@@ -34,11 +35,10 @@ function hashClientIp(req?: NextRequest): string | null {
     try {
         const key = getClientKey(req);
         if (!key) return null;
-        const salt =
-            process.env.BETTER_AUTH_SECRET?.trim() || "billmint-audit";
+        const hmacKey = deriveHmacKey("audit-ip");
         return crypto
-            .createHash("sha256")
-            .update(`${salt}:audit-ip:${key}`, "utf8")
+            .createHmac("sha256", hmacKey)
+            .update(key, "utf8")
             .digest("hex")
             .slice(0, 16);
     } catch {

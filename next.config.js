@@ -82,9 +82,11 @@ const nextConfig = {
     },
 };
 
-// Bundle analyzer
-const withBundleAnalyzer = require("@next/bundle-analyzer")({
-    enabled: process.env.ANALYZE === "true",
-});
+// Bundle analyzer is a devDependency; only load it when ANALYZE=true so
+// pruned production Docker images can start without devDependencies.
+const withBundleAnalyzer =
+    process.env.ANALYZE === "true"
+        ? require("@next/bundle-analyzer")({ enabled: true })
+        : (config) => config;
 
 module.exports = withBundleAnalyzer(withNextIntl(nextConfig));

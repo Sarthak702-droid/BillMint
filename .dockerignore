@@ -1,0 +1,31 @@
+# Dependencies & build artifacts (rebuilt inside the container)
+node_modules
+.next
+out
+build
+coverage
+.cache
+*.tsbuildinfo
+
+# Secrets & local environment files (NEVER bake into image layers)
+.env
+.env.*
+!.env.example
+
+# VCS, IDE, docs & test artifacts
+.git
+.github
+.claude
+.vercel
+.vscode
+.idea
+e2e
+playwright-report
+test-results
+blob-report
+supabase/.temp
+docs
+assets/readme
+*.log
+.DS_Store
+Thumbs.db

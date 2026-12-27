@@ -3,6 +3,7 @@ import { z } from "zod/v3";
 
 import { recordAuditLog } from "@/lib/server/auditLog";
 import { cancelSubscriptionForUser } from "@/lib/server/proLicense";
+import { cancelRazorpaySubscriptionsForUser } from "@/lib/server/subscriptionStore";
 import {
     buildRateLimitHeaders,
     checkCompositeRateLimit,
@@ -96,6 +97,47 @@ export async function POST(req: NextRequest) {
     });
 
     if (!outcome.ok) {
+        // Recovery path: if a prior immediate cancel already revoked the local license (404)
+        // while Razorpay cancellation failed, still allow retries to cancel the remote mandate.
+        if (outcome.status === 404 && parsed.data.mode === "immediate") {
+            const recovery = await cancelRazorpaySubscriptionsForUser({
+                userId: user.id,
+                cancelAtCycleEnd: false,
+            });
+            if (recovery.errors.length > 0) {
+                return NextResponse.json(
+                    {
+                        ok: false,
+                        error: "Your BillMint license is already revoked, but we still could not cancel your Razorpay AutoPay mandate. Please retry shortly or contact support.",
+                    },
+                    {
+                        status: 502,
+                        headers: {
+                            "Cache-Control": "no-store",
+                            ...buildRateLimitHeaders(limited),
+                        },
+                    }
+                );
+            }
+            if (recovery.cancelledIds.length > 0) {
+                return NextResponse.json(
+                    {
+                        ok: true,
+                        alreadyCancelled: true,
+                        mode: "immediate",
+                        recurringMandatesCancelled: recovery.cancelledIds.length,
+                        note: "Your BillMint license was already revoked; the remaining Razorpay AutoPay mandate has now been cancelled.",
+                    },
+                    {
+                        status: 200,
+                        headers: {
+                            "Cache-Control": "no-store",
+                            ...buildRateLimitHeaders(limited),
+                        },
+                    }
+                );
+            }
+        }
         return NextResponse.json(
             { ok: false, error: outcome.error },
             {
@@ -107,6 +149,12 @@ export async function POST(req: NextRequest) {
             }
         );
     }
+
+    // Cancel any active Razorpay recurring AutoPay/eMandate so the user is not billed again.
+    const rzpCancel = await cancelRazorpaySubscriptionsForUser({
+        userId: user.id,
+        cancelAtCycleEnd: parsed.data.mode === "period_end",
+    });
 
     void recordAuditLog({
         workspaceOwnerId: user.id,
@@ -142,6 +190,11 @@ export async function POST(req: NextRequest) {
             expiresAt: outcome.expiresAt,
             cancelAtPeriodEnd: outcome.cancelAtPeriodEnd,
             cancelledAt: outcome.cancelledAt,
+            recurringMandatesCancelled: rzpCancel.cancelledIds.length,
+            recurringMandateWarning:
+                rzpCancel.errors.length > 0
+                    ? "Your BillMint subscription is cancelled, but we could not confirm AutoPay cancellation with Razorpay yet. Please contact support."
+                    : undefined,
             entitlement,
         },
         {

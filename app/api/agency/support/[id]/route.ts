@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { SupportTicketUpdateSchema } from "@/lib/schemas";
+import { recordAuditLog } from "@/lib/server/auditLog";
 import { checkRateLimit, getClientKey } from "@/lib/server/rateLimit";
 import { requirePlanTier } from "@/lib/server/requirePlan";
 import { updateSupportTicketStatusForUser } from "@/lib/server/supportStore";
@@ -29,7 +30,11 @@ export async function PATCH(
         );
     }
 
-    const gate = await requirePlanTier(req, "agency", { requireAuth: true });
+    const gate = await requirePlanTier(req, "agency", {
+        requireAuth: true,
+        requireAdminPortal: true,
+        requiredFeature: "priority_reminders",
+    });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -55,9 +60,10 @@ export async function PATCH(
     );
     if (!parsed.ok) return parsed.response;
 
+    const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
     const { id } = await context.params;
     const res = await updateSupportTicketStatusForUser(
-        userId,
+        workspaceOwnerId,
         id,
         parsed.data.status
     );
@@ -71,6 +77,17 @@ export async function PATCH(
                 : 500;
         return NextResponse.json({ ok: false, error: res.error }, { status });
     }
+
+    void recordAuditLog({
+        workspaceOwnerId,
+        actorUserId: userId,
+        actorRole: gate.entitlement.workspaceRole,
+        action: "support.ticket_status_updated",
+        resource: "/api/agency/support/[id]",
+        status: "allowed",
+        req,
+        metadata: { ticketId: id, nextStatus: parsed.data.status },
+    });
 
     return NextResponse.json(
         { ok: true, userId, ticket: res.ticket },

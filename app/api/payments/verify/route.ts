@@ -88,6 +88,7 @@ export async function POST(req: NextRequest) {
     const requestHash = hashIdempotencyPayload({
         razorpay_order_id,
         razorpay_payment_id,
+        razorpay_signature,
     });
 
     const lockScope = {
@@ -146,7 +147,13 @@ export async function POST(req: NextRequest) {
     });
 
     if (!result.ok) {
-        if (result.status >= 500 || result.status === 409) {
+        // Never poison the 24h idempotency cache with invalid-signature, transient, or payment-pending errors.
+        if (
+            result.status >= 500 ||
+            result.status === 409 ||
+            result.status === 400 ||
+            result.status === 402
+        ) {
             await releaseIdempotencyLock(lockScope, lock.storage, lock.lockToken);
         } else {
             await completeIdempotencyLock(

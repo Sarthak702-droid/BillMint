@@ -10,6 +10,12 @@ export const runtime = "nodejs";
  */
 export async function GET() {
     const status = await getFoundingLifetimeStatus();
+    if (status.unavailable) {
+        return NextResponse.json(
+            { ok: false, error: "Seat availability temporarily unavailable." },
+            { status: 503, headers: { "Cache-Control": "no-store" } }
+        );
+    }
     return NextResponse.json(
         {
             ok: true,

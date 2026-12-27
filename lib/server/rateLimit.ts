@@ -262,12 +262,41 @@ function sanitizeClientToken(raw: string): string {
  * Prefers edge-proxy headers that are harder for clients to spoof on Vercel/Cloudflare.
  */
 export function getClientKey(req: NextRequest): string {
-    const candidates = [
-        req.headers.get("x-vercel-forwarded-for"),
-        req.headers.get("cf-connecting-ip"),
-        req.headers.get("x-real-ip"),
-        req.headers.get("x-forwarded-for"),
-    ];
+    // Only trust forwarding headers when running behind a declared reverse proxy / platform.
+    const candidates: Array<string | null> = [];
+    const trustProxy = process.env.TRUST_PROXY_HEADERS?.trim().toLowerCase();
+    const isVercel = Boolean(process.env.VERCEL) || trustProxy === "vercel";
+    const isCloudflare = trustProxy === "cloudflare";
+    const isDockerProxy = trustProxy === "caddy" || trustProxy === "nginx";
+
+    if (isVercel) {
+        candidates.push(req.headers.get("x-vercel-forwarded-for"));
+        candidates.push(req.headers.get("x-real-ip"));
+        const xff = req.headers.get("x-forwarded-for");
+        if (xff) {
+            const parts = xff
+                .split(",")
+                .map((part) => part.trim())
+                .filter(Boolean);
+            candidates.push(parts[0] ?? null);
+        }
+    } else if (isCloudflare) {
+        candidates.push(req.headers.get("cf-connecting-ip"));
+        candidates.push(req.headers.get("x-real-ip"));
+    } else if (isDockerProxy) {
+        // Behind Caddy/Nginx Docker reverse proxy, prefer X-Real-IP set by the proxy,
+        // falling back to the rightmost X-Forwarded-For hop appended by the trusted proxy.
+        candidates.push(req.headers.get("x-real-ip"));
+        const xff = req.headers.get("x-forwarded-for");
+        if (xff) {
+            const parts = xff
+                .split(",")
+                .map((part) => part.trim())
+                .filter(Boolean);
+            candidates.push(parts[parts.length - 1] ?? null);
+        }
+    }
+
     for (const candidate of candidates) {
         if (!candidate) continue;
         const first = sanitizeClientToken(candidate.split(",")[0] ?? "");

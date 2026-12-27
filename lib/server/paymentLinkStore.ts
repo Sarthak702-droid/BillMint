@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 
+import { deriveHmacKey } from "@/lib/server/fieldEncryption";
+
 import { isValidUpiId } from "@/lib/indianStates";
 import type { PaymentStatus } from "@/lib/invoiceTracker";
 import {
@@ -186,10 +188,10 @@ function extractSafeInvoiceFields(invoice: InvoiceType) {
 }
 
 export function hashViewerFingerprint(ip: string, userAgent: string): string {
-    const salt = process.env.BETTER_AUTH_SECRET?.trim() || "billmint-view-salt";
+    const hmacKey = deriveHmacKey("link-viewer");
     return crypto
-        .createHash("sha256")
-        .update(`${salt}:link-viewer:${ip}:${userAgent.slice(0, 200)}`, "utf8")
+        .createHmac("sha256", hmacKey)
+        .update(`${ip}:${userAgent.slice(0, 200)}`, "utf8")
         .digest("hex")
         .slice(0, 32);
 }

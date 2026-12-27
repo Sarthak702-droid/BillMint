@@ -23,11 +23,13 @@ import {
     fetchRazorpayOrderPayments,
     fetchRazorpayPayment,
     generateLicenseKeyForPlan,
+    getFoundingLifetimeCap,
     getRazorpayConfig,
     verifyRazorpayPaymentSignature,
 } from "@/lib/server/razorpay";
 import { handleRazorpaySubscriptionWebhook } from "@/lib/server/subscriptionStore";
 import type { RazorpaySubscriptionResponse } from "@/lib/server/razorpay";
+import { emitSecurityAlert } from "@/lib/server/securityAlert";
 import { getFoundingLifetimeStatus } from "@/lib/server/subscriptionStore";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 
@@ -293,47 +295,95 @@ export async function createOrReplayPaymentOrder(params: {
         };
     }
 
-    // Step 1.5: Enforce Founding Lifetime cap only for new reservations (never block idempotent replays).
-    if (offer.plan === "founding_lifetime") {
-        const founding = await getFoundingLifetimeStatus();
-        if (founding.soldOut) {
-            return {
-                ok: false,
-                status: 409,
-                code: "founding_sold_out",
-                error: `All ${founding.cap} Founding Lifetime seats have been claimed. Choose Pro Yearly (₹1,499/yr — save 37%) instead.`,
-            };
-        }
-    }
-
-    // Step 2: Atomically reserve the idempotency slot before calling Razorpay.
+    // Step 1.5 & 2: Atomically enforce Founding Lifetime cap (including pending reservations)
+    // under a Postgres advisory lock when migration 0017 is applied; otherwise fall back safely.
     const receipt = buildShortReceipt(`${params.userId}:${params.idempotencyKey}`);
     const nowIso = new Date().toISOString();
     const expiresIso = new Date(Date.now() + ORDER_TTL_MS).toISOString();
+    let inserted: unknown = null;
+    let insertError: { code?: string; message?: string } | null = null;
 
-    const { data: inserted, error: insertError } = await supabase
-        .from("payment_orders")
-        .insert({
-            user_id: params.userId,
-            user_email: normalizedEmail,
-            plan: offer.plan,
-            billing_cycle: offer.billingCycle,
-            amount_paise: offer.amountPaise,
-            currency: offer.currency,
-            duration_days: offer.durationDays,
-            idempotency_key: params.idempotencyKey,
-            request_fingerprint: fingerprint,
-            receipt,
-            status: "creating",
-            metadata: {
+    if (offer.plan === "founding_lifetime") {
+        const cap = getFoundingLifetimeCap();
+        const rpcRes = await supabase.rpc("reserve_founding_lifetime_order", {
+            p_user_id: params.userId,
+            p_user_email: normalizedEmail,
+            p_billing_cycle: offer.billingCycle,
+            p_amount_paise: offer.amountPaise,
+            p_currency: offer.currency,
+            p_duration_days: offer.durationDays,
+            p_idempotency_key: params.idempotencyKey,
+            p_request_fingerprint: fingerprint,
+            p_receipt: receipt,
+            p_metadata: {
                 userName: params.userName ?? undefined,
             },
-            expires_at: expiresIso,
-            created_at: nowIso,
-            updated_at: nowIso,
-        })
-        .select("*")
-        .single();
+            p_expires_at: expiresIso,
+            p_cap: cap,
+        });
+
+        if (!rpcRes.error) {
+            const row = (Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data) as
+                | { result_status?: string; order_row?: unknown }
+                | undefined;
+            if (!row || row.result_status === "sold_out") {
+                return {
+                    ok: false,
+                    status: 409,
+                    code: "founding_sold_out",
+                    error: `All ${cap} Founding Lifetime seats have been claimed. Choose Pro Yearly (₹1,499/yr — save 37%) instead.`,
+                };
+            }
+            inserted = row.order_row ?? null;
+        } else if (rpcRes.error.code === "42883" || rpcRes.error.code === "PGRST202") {
+            const founding = await getFoundingLifetimeStatus();
+            if (founding.unavailable) {
+                return {
+                    ok: false,
+                    status: 503,
+                    error: "Could not verify Founding Lifetime seat availability. Please retry in a moment.",
+                };
+            }
+            if (founding.soldOut) {
+                return {
+                    ok: false,
+                    status: 409,
+                    code: "founding_sold_out",
+                    error: `All ${founding.cap} Founding Lifetime seats have been claimed. Choose Pro Yearly (₹1,499/yr — save 37%) instead.`,
+                };
+            }
+        } else {
+            insertError = rpcRes.error;
+        }
+    }
+
+    if (!inserted && !insertError) {
+        const res = await supabase
+            .from("payment_orders")
+            .insert({
+                user_id: params.userId,
+                user_email: normalizedEmail,
+                plan: offer.plan,
+                billing_cycle: offer.billingCycle,
+                amount_paise: offer.amountPaise,
+                currency: offer.currency,
+                duration_days: offer.durationDays,
+                idempotency_key: params.idempotencyKey,
+                request_fingerprint: fingerprint,
+                receipt,
+                status: "creating",
+                metadata: {
+                    userName: params.userName ?? undefined,
+                },
+                expires_at: expiresIso,
+                created_at: nowIso,
+                updated_at: nowIso,
+            })
+            .select("*")
+            .single();
+        inserted = res.data;
+        insertError = res.error;
+    }
 
     if (insertError) {
         if (isMissingPaymentsSchemaError(insertError)) {
@@ -577,6 +627,29 @@ async function runAtomicFulfillment(params: {
                 ok: false,
                 status: 409,
                 error: "Payment ID conflicts with another order record.",
+            };
+        }
+        if (row.result_status === "account_erased") {
+            console.error(
+                "[billmint:payments] CRITICAL: captured payment for erased account — manual refund required:",
+                params.razorpayOrderId,
+                params.razorpayPaymentId
+            );
+            void emitSecurityAlert({
+                code: "PAYMENT_AFTER_ACCOUNT_ERASURE",
+                severity: "critical",
+                message: "Captured Razorpay payment arrived for an erased account; manual refund required.",
+                route: "/api/payments/verify",
+                actorUserId: row.user_id ?? undefined,
+                metadata: {
+                    razorpayOrderId: params.razorpayOrderId,
+                    razorpayPaymentId: params.razorpayPaymentId,
+                },
+            });
+            return {
+                ok: false,
+                status: 409,
+                error: "This account has been erased and cannot be fulfilled.",
             };
         }
 

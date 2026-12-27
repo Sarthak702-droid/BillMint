@@ -68,3 +68,6 @@ Thumbs.db
 *.swp
 *.swo
 .env*
+
+# Supabase CLI temp metadata
+supabase/.temp/

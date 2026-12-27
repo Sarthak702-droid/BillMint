@@ -138,6 +138,23 @@ export async function POST(req: NextRequest) {
         req,
     });
 
+    if (!result.ok) {
+        return NextResponse.json(
+            {
+                ok: false,
+                persisted: false,
+                error: "Could not record consent right now. Please try again.",
+            },
+            {
+                status: 503,
+                headers: {
+                    "Cache-Control": "no-store",
+                    ...buildRateLimitHeaders(ipLimit),
+                },
+            }
+        );
+    }
+
     if (user) {
         void recordAuditLog({
             workspaceOwnerId: user.id,

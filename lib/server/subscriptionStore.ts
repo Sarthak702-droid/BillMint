@@ -9,7 +9,10 @@ import {
 import { resolvePlanOffer, type BillingCycle } from "@/lib/pricing";
 import { invalidateLicenseCache } from "@/lib/server/proLicense";
 import {
+    cancelRazorpaySubscription,
     createRazorpaySubscription,
+    fetchRazorpayInvoice,
+    fetchRazorpayPayment,
     fetchRazorpaySubscription,
     generateLicenseKeyForPlan,
     getFoundingLifetimeCap,
@@ -30,6 +33,7 @@ export type FoundingLifetimeStatus = {
     soldOut: boolean;
     available: boolean;
     configured: boolean;
+    unavailable?: boolean;
 };
 
 type DbSubscriptionRow = {
@@ -79,13 +83,17 @@ function unixSecondsToIso(sec: number | null | undefined): string | null {
 function computeNextExpiry(
     cycle: RecurringBillingCycle,
     rzpSub?: RazorpaySubscriptionResponse | null
-): string {
+): string | null {
     const endFromRzp = unixSecondsToIso(rzpSub?.current_end);
     if (endFromRzp && new Date(endFromRzp).getTime() > Date.now()) {
         return endFromRzp;
     }
-    const days = cycle === "yearly" ? 365 : 30;
-    return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    // Only synthesize a cycle window when Razorpay confirms active/paid status without current_end.
+    if (rzpSub?.status === "active" && (rzpSub.paid_count ?? 0) >= 1 && !endFromRzp) {
+        const days = cycle === "yearly" ? 365 : 30;
+        return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    }
+    return null;
 }
 
 /**
@@ -123,6 +131,15 @@ export async function getFoundingLifetimeStatus(): Promise<FoundingLifetimeStatu
             "[billmint:founding] seat counter failed:",
             rpcRes.error.message
         );
+        return {
+            cap,
+            claimed: cap,
+            remaining: 0,
+            soldOut: true,
+            available: false,
+            configured: true,
+            unavailable: true,
+        };
     }
 
     const remaining = Math.max(0, cap - claimed);
@@ -371,21 +388,64 @@ async function provisionLicenseForSubscription(
         return { ok: false, status: 503, error: "Database unconfigured." };
     }
 
+    // Never provision a license for an account that has been erased (DPDP Rule 11).
+    const { data: erasedRow, error: erasedErr } = await supabase
+        .from("erased_workspace_ids")
+        .select("workspace_owner_id")
+        .eq("workspace_owner_id", row.user_id)
+        .maybeSingle();
+    if (erasedErr && !isMissingSchemaError(erasedErr)) {
+        return { ok: false, status: 500, error: erasedErr.message };
+    }
+    if (erasedRow) {
+        return {
+            ok: false,
+            status: 409,
+            error: "This account has been erased and cannot be provisioned.",
+        };
+    }
+
     const plan = normalizePlanId(row.plan) as RecurringPlanId;
     const cycle = (row.billing_cycle as RecurringBillingCycle) || "yearly";
     const expiresAt = computeNextExpiry(cycle, rzpSub);
+    if (!expiresAt) {
+        return {
+            ok: false,
+            status: 409,
+            error: "Subscription has no active future billing period to provision.",
+        };
+    }
 
     let licenseId = row.license_id;
     let licenseKey = row.license_key;
 
     if (licenseId) {
+        // Do not silently resurrect an immediately revoked/cancelled subscription license.
+        const { data: existingLic, error: licReadErr } = await supabase
+            .from("pro_licenses")
+            .select("status, cancel_at_period_end")
+            .eq("id", licenseId)
+            .maybeSingle();
+        if (licReadErr) {
+            return { ok: false, status: 500, error: licReadErr.message };
+        }
+        if (existingLic?.status === "revoked") {
+            return {
+                ok: false,
+                status: 409,
+                error: "This subscription license was revoked. Please start a new subscription.",
+            };
+        }
+
         const { error: updateErr } = await supabase
             .from("pro_licenses")
             .update({
                 status: "active",
                 plan,
                 expires_at: expiresAt,
-                cancel_at_period_end: Boolean(row.cancel_at_cycle_end),
+                cancel_at_period_end: Boolean(
+                    existingLic?.cancel_at_period_end || row.cancel_at_cycle_end
+                ),
                 notes: `Razorpay subscription ${row.razorpay_subscription_id} (paid_count=${rzpSub?.paid_count ?? row.paid_count})`,
             })
             .eq("id", licenseId);
@@ -394,33 +454,52 @@ async function provisionLicenseForSubscription(
         }
         if (licenseKey) invalidateLicenseCache(licenseKey);
     } else {
-        licenseKey = generateLicenseKeyForPlan(plan);
-        const { data: created, error: createErr } = await supabase
-            .from("pro_licenses")
-            .insert({
-                license_key: licenseKey,
-                plan,
-                status: "active",
-                bound_user_id: row.user_id,
-                bound_email: row.user_email,
-                expires_at: expiresAt,
-                notes: `Razorpay subscription ${row.razorpay_subscription_id}`,
-            })
-            .select("id, license_key")
-            .single();
+        let created: { id: string; license_key: string } | null = null;
+        let lastErr: string | null = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const candidateKey = generateLicenseKeyForPlan(plan);
+            const { data: ins, error: createErr } = await supabase
+                .from("pro_licenses")
+                .insert({
+                    license_key: candidateKey,
+                    plan,
+                    status: "active",
+                    email: row.user_email,
+                    user_id: row.user_id,
+                    user_email: row.user_email,
+                    expires_at: expiresAt,
+                    notes: `Razorpay subscription ${row.razorpay_subscription_id}`,
+                })
+                .select("id, license_key")
+                .single();
 
-        if (createErr || !created) {
+            if (!createErr && ins) {
+                created = {
+                    id: ins.id as string,
+                    license_key: ins.license_key as string,
+                };
+                break;
+            }
+            if (createErr?.code === "23505" && attempt < 2) {
+                lastErr = createErr.message;
+                continue;
+            }
+            lastErr = createErr?.message ?? "Could not issue license.";
+            break;
+        }
+
+        if (!created) {
             return {
                 ok: false,
                 status: 500,
-                error: createErr?.message ?? "Could not issue license.",
+                error: lastErr ?? "Could not issue license.",
             };
         }
-        licenseId = created.id as string;
-        licenseKey = created.license_key as string;
+        licenseId = created.id;
+        licenseKey = created.license_key;
 
         // Atomic compare-and-swap so concurrent verify + webhook never leave two active licenses.
-        const { data: linked } = await supabase
+        const { data: linked, error: linkErr } = await supabase
             .from("razorpay_subscriptions")
             .update({
                 license_id: licenseId,
@@ -439,23 +518,31 @@ async function provisionLicenseForSubscription(
 
         if (!linked) {
             await supabase.from("pro_licenses").delete().eq("id", licenseId);
-            const { data: winner } = await supabase
+            if (linkErr) {
+                return { ok: false, status: 500, error: linkErr.message };
+            }
+            const { data: winner, error: winnerErr } = await supabase
                 .from("razorpay_subscriptions")
                 .select("license_id, license_key")
                 .eq("id", row.id)
                 .maybeSingle();
-            if (winner?.license_id) {
-                licenseId = winner.license_id as string;
-                licenseKey = (winner.license_key as string | null) ?? null;
-                if (licenseKey) invalidateLicenseCache(licenseKey);
+            if (winnerErr || !winner?.license_id) {
+                return {
+                    ok: false,
+                    status: 500,
+                    error: winnerErr?.message ?? "Could not link license to subscription.",
+                };
             }
+            licenseId = winner.license_id as string;
+            licenseKey = (winner.license_key as string | null) ?? null;
+            if (licenseKey) invalidateLicenseCache(licenseKey);
         } else {
             invalidateLicenseCache(licenseKey);
         }
         return { ok: true, licenseId, licenseKey, expiresAt };
     }
 
-    await supabase
+    const { error: subUpdateErr } = await supabase
         .from("razorpay_subscriptions")
         .update({
             license_id: licenseId,
@@ -468,6 +555,9 @@ async function provisionLicenseForSubscription(
             updated_at: new Date().toISOString(),
         })
         .eq("id", row.id);
+    if (subUpdateErr) {
+        return { ok: false, status: 500, error: subUpdateErr.message };
+    }
 
     return { ok: true, licenseId, licenseKey, expiresAt };
 }
@@ -539,7 +629,15 @@ export async function verifyAndActivateRazorpaySubscription(params: {
         };
     }
 
-    // Confirm live status directly with Razorpay API
+    if (row.status === "cancelled" || row.status === "expired") {
+        return {
+            ok: false,
+            status: 409,
+            error: "This subscription is no longer active.",
+        };
+    }
+
+    // Confirm live status, plan, and captured payment directly with Razorpay API.
     const rzpRes = await fetchRazorpaySubscription(params.razorpaySubscriptionId);
     if (!rzpRes.ok) {
         return {
@@ -549,12 +647,106 @@ export async function verifyAndActivateRazorpaySubscription(params: {
         };
     }
 
+    if (rzpRes.data.plan_id !== row.razorpay_plan_id) {
+        return {
+            ok: false,
+            status: 400,
+            error: "Subscription plan mismatch.",
+        };
+    }
+    if (rzpRes.data.status !== "active" || (rzpRes.data.paid_count ?? 0) < 1) {
+        return {
+            ok: false,
+            status: 409,
+            error: `Subscription payment is not active yet (status: ${rzpRes.data.status}).`,
+        };
+    }
+
+    const plan = normalizePlanId(row.plan) as RecurringPlanId;
+    const expectedOffer = resolvePlanOffer(
+        plan,
+        row.billing_cycle as RecurringBillingCycle
+    );
+    if (!expectedOffer) {
+        return { ok: false, status: 400, error: "Invalid subscription plan." };
+    }
+
+    // Reject payment IDs already consumed by a one-time order.
+    const { data: existingOrder, error: orderCheckErr } = await supabase
+        .from("payment_orders")
+        .select("id")
+        .eq("razorpay_payment_id", params.razorpayPaymentId)
+        .maybeSingle();
+    if (orderCheckErr && !isMissingSchemaError(orderCheckErr)) {
+        return { ok: false, status: 500, error: "Could not verify payment uniqueness." };
+    }
+    if (existingOrder) {
+        return {
+            ok: false,
+            status: 409,
+            error: "This payment ID has already been used for another order.",
+        };
+    }
+
+    const payRes = await fetchRazorpayPayment(params.razorpayPaymentId);
+    if (!payRes.ok) {
+        return {
+            ok: false,
+            status: payRes.transient ? 502 : 400,
+            error: payRes.message,
+        };
+    }
+    if (
+        payRes.data.status !== "captured" ||
+        payRes.data.currency !== "INR" ||
+        Number(payRes.data.amount) !== expectedOffer.amountPaise
+    ) {
+        return {
+            ok: false,
+            status: 402,
+            error: "Subscription payment has not been captured for the expected plan amount.",
+        };
+    }
+
+    // Bind the captured payment strictly to THIS subscription via its Razorpay invoice.
+    const invoiceId = payRes.data.invoice_id?.trim() || null;
+    if (!invoiceId) {
+        return {
+            ok: false,
+            status: 400,
+            error: "Payment is not linked to a Razorpay subscription invoice.",
+        };
+    }
+    const invRes = await fetchRazorpayInvoice(invoiceId);
+    if (!invRes.ok) {
+        return {
+            ok: false,
+            status: invRes.transient ? 502 : 400,
+            error: invRes.message,
+        };
+    }
+    if (invRes.data.subscription_id !== params.razorpaySubscriptionId) {
+        return {
+            ok: false,
+            status: 400,
+            error: "Payment invoice does not belong to this subscription.",
+        };
+    }
+    if (
+        invRes.data.payment_id &&
+        invRes.data.payment_id !== params.razorpayPaymentId
+    ) {
+        return {
+            ok: false,
+            status: 400,
+            error: "Payment ID does not match the subscription invoice.",
+        };
+    }
+
     const provisioned = await provisionLicenseForSubscription(row, rzpRes.data);
     if (!provisioned.ok) {
         return provisioned;
     }
-
-    const plan = normalizePlanId(row.plan) as RecurringPlanId;
     const tier = resolvePlanTier(plan);
     return {
         ok: true,
@@ -574,7 +766,8 @@ export async function verifyAndActivateRazorpaySubscription(params: {
 /**
  * Handles incoming Razorpay subscription lifecycle webhooks
  * (`subscription.activated`, `subscription.charged`, `subscription.pending`,
- * `subscription.halted`, `subscription.cancelled`, `subscription.completed`).
+ * `subscription.halted`, `subscription.cancelled`, `subscription.completed`,
+ * `subscription.expired`).
  */
 export async function handleRazorpaySubscriptionWebhook(params: {
     eventType: string;
@@ -612,6 +805,22 @@ export async function handleRazorpaySubscriptionWebhook(params: {
         params.eventType === "subscription.activated" ||
         params.eventType === "subscription.charged"
     ) {
+        if (!sub.plan_id || sub.plan_id !== row.razorpay_plan_id) {
+            return { handled: true, status: "ignored", note: "Plan ID missing or mismatch" };
+        }
+        if (sub.status !== "active" || (sub.paid_count ?? 0) < 1) {
+            return { handled: true, status: "ignored", note: `Subscription status ${sub.status} not yet active/paid` };
+        }
+        if (row.status === "cancelled" || row.status === "expired") {
+            return { handled: true, status: "ignored", note: "Local subscription already cancelled/expired" };
+        }
+        if (
+            params.eventType === "subscription.charged" &&
+            row.cancel_at_cycle_end &&
+            (sub.paid_count ?? 0) <= row.paid_count
+        ) {
+            return { handled: true, status: "ignored", note: "Local subscription scheduled to cancel at cycle end (no new paid cycle)" };
+        }
         const res = await provisionLicenseForSubscription(row, sub);
         if (!res.ok) {
             return { handled: true, status: "failed", note: res.error };
@@ -619,38 +828,201 @@ export async function handleRazorpaySubscriptionWebhook(params: {
         return { handled: true, status: "processed" };
     }
 
-    if (params.eventType === "subscription.cancelled" || params.eventType === "subscription.completed") {
-        await supabase
+    if (
+        params.eventType === "subscription.cancelled" ||
+        params.eventType === "subscription.completed" ||
+        params.eventType === "subscription.expired"
+    ) {
+        const nextStatus =
+            params.eventType === "subscription.cancelled"
+                ? "cancelled"
+                : params.eventType === "subscription.expired"
+                  ? "expired"
+                  : "completed";
+        const nowIso = new Date().toISOString();
+        const { error: subErr } = await supabase
             .from("razorpay_subscriptions")
             .update({
-                status: params.eventType === "subscription.cancelled" ? "cancelled" : "completed",
+                status: nextStatus,
                 cancel_at_cycle_end: true,
-                cancelled_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
+                cancelled_at: nowIso,
+                updated_at: nowIso,
             })
             .eq("id", row.id);
+        if (subErr) {
+            return { handled: true, status: "failed", note: subErr.message };
+        }
         if (row.license_id) {
-            await supabase
+            const { error: licErr } = await supabase
                 .from("pro_licenses")
                 .update({
                     cancel_at_period_end: true,
-                    cancelled_at: new Date().toISOString(),
+                    cancelled_at: nowIso,
                 })
                 .eq("id", row.license_id);
+            if (licErr) {
+                return { handled: true, status: "failed", note: licErr.message };
+            }
+            if (row.license_key) invalidateLicenseCache(row.license_key);
         }
         return { handled: true, status: "processed" };
     }
 
     if (params.eventType === "subscription.pending" || params.eventType === "subscription.halted") {
-        await supabase
+        const { error: subErr } = await supabase
             .from("razorpay_subscriptions")
             .update({
                 status: params.eventType === "subscription.halted" ? "halted" : "pending",
                 updated_at: new Date().toISOString(),
             })
             .eq("id", row.id);
+        if (subErr) {
+            return { handled: true, status: "failed", note: subErr.message };
+        }
         return { handled: true, status: "processed" };
     }
 
     return { handled: true, status: "ignored", note: `Unhandled ${params.eventType}` };
+}
+
+/**
+ * Checks whether the user has a currently active (pending period-end cancel)
+ * license linked to a Razorpay recurring AutoPay mandate that has already been
+ * cancelled or scheduled to cancel at cycle end. Razorpay does not allow
+ * un-cancelling a cancelled subscription via API.
+ */
+export async function hasCancelledRecurringMandateForUser(
+    userId: string
+): Promise<{ hasCancelled: boolean; lookupError?: boolean }> {
+    const supabase = getSupabaseAdmin();
+    if (!supabase) return { hasCancelled: false };
+
+    // Query active cancelling licenses first so historical subscription volume never hides the current mandate.
+    const { data: activeCancellingLics, error: licErr } = await supabase
+        .from("pro_licenses")
+        .select("id")
+        .eq("user_id", userId)
+        .eq("status", "active")
+        .eq("cancel_at_period_end", true)
+        .gt("expires_at", new Date().toISOString())
+        .limit(20);
+
+    if (licErr) {
+        if (isMissingSchemaError(licErr)) return { hasCancelled: false };
+        console.warn(
+            "[billmint:subscriptions] resume license lookup error:",
+            licErr.message
+        );
+        return { hasCancelled: false, lookupError: true };
+    }
+
+    const licenseIds = (activeCancellingLics ?? [])
+        .map((r) => (r as { id: string }).id)
+        .filter(Boolean);
+    if (licenseIds.length === 0) return { hasCancelled: false };
+
+    const { data: cancelledSubs, error } = await supabase
+        .from("razorpay_subscriptions")
+        .select("id")
+        .eq("user_id", userId)
+        .in("license_id", licenseIds)
+        .or("cancel_at_cycle_end.eq.true,status.in.(cancelled,completed,expired)")
+        .limit(1);
+
+    if (error) {
+        if (isMissingSchemaError(error)) return { hasCancelled: false };
+        console.warn(
+            "[billmint:subscriptions] resume mandate lookup error:",
+            error.message
+        );
+        return { hasCancelled: false, lookupError: true };
+    }
+
+    return { hasCancelled: Boolean(cancelledSubs && cancelledSubs.length > 0) };
+}
+
+/**
+ * Cancels any active/authenticated/pending Razorpay recurring mandates owned by
+ * a user so UPI AutoPay / eMandates stop billing after self-serve cancellation.
+ */
+export async function cancelRazorpaySubscriptionsForUser(params: {
+    userId: string;
+    cancelAtCycleEnd: boolean;
+}): Promise<{ cancelledIds: string[]; errors: Array<{ id: string; error: string }> }> {
+    const supabase = getSupabaseAdmin();
+    if (!supabase) return { cancelledIds: [], errors: [] };
+
+    const { data, error } = await supabase
+        .from("razorpay_subscriptions")
+        .select("id, razorpay_subscription_id, status")
+        .eq("user_id", params.userId)
+        .in("status", ["created", "authenticated", "active", "pending", "halted"]);
+
+    if (error || !data?.length) {
+        if (error && !isMissingSchemaError(error)) {
+            console.warn("[billmint:subscriptions] cancel lookup error:", error.message);
+            return { cancelledIds: [], errors: [{ id: "lookup", error: error.message }] };
+        }
+        return { cancelledIds: [], errors: [] };
+    }
+
+    const cancelledIds: string[] = [];
+    const errors: Array<{ id: string; error: string }> = [];
+    const nowIso = new Date().toISOString();
+
+    for (const sub of data as Array<{ id: string; razorpay_subscription_id: string; status: string }>) {
+        // Razorpay only permits cancel_at_cycle_end for started mandates; cancel `created`/`authenticated` immediately.
+        const effectiveCycleEnd =
+            sub.status === "created" || sub.status === "authenticated"
+                ? false
+                : params.cancelAtCycleEnd;
+
+        const rzpRes = await cancelRazorpaySubscription(
+            sub.razorpay_subscription_id,
+            effectiveCycleEnd
+        );
+
+        const alreadyCancelled =
+            !rzpRes.ok &&
+            rzpRes.status === 400 &&
+            /(already\s+(cancelled|completed|ended|expired)|not\s+cancellable\s+in\s+(cancelled|completed|ended|expired))/i.test(rzpRes.message);
+
+        if (!rzpRes.ok && !alreadyCancelled) {
+            console.error(
+                "[billmint:subscriptions] Razorpay cancel failed:",
+                sub.razorpay_subscription_id,
+                rzpRes.message
+            );
+            errors.push({ id: sub.razorpay_subscription_id, error: rzpRes.message });
+            continue;
+        }
+        const nextStatus = alreadyCancelled
+            ? "cancelled"
+            : effectiveCycleEnd
+              ? rzpRes.ok
+                  ? rzpRes.data.status || sub.status
+                  : sub.status
+              : "cancelled";
+
+        const { error: updErr } = await supabase
+            .from("razorpay_subscriptions")
+            .update({
+                status: nextStatus,
+                cancel_at_cycle_end: effectiveCycleEnd,
+                cancelled_at: nowIso,
+                updated_at: nowIso,
+            })
+            .eq("id", sub.id);
+        if (updErr) {
+            console.warn("[billmint:subscriptions] local cancel update failed:", updErr.message);
+            errors.push({
+                id: sub.razorpay_subscription_id,
+                error: `Cancelled at Razorpay, but local update failed: ${updErr.message}`,
+            });
+            continue;
+        }
+        cancelledIds.push(sub.razorpay_subscription_id);
+    }
+
+    return { cancelledIds, errors };
 }

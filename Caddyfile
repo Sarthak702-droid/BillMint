@@ -1,0 +1,25 @@
+# Replace billmint.in with your actual domain pointing to this VPS IP (A/AAAA DNS record).
+# Caddy automatically provisions and renews Let's Encrypt TLS certificates.
+{$DOMAIN:localhost} {
+	encode zstd gzip
+
+	# Security & proxy headers (overwrites client-supplied X-Real-IP to prevent rate-limit spoofing).
+	header {
+		-Server
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	request_body {
+		max_size 18MB
+	}
+
+	reverse_proxy billmint:3000 {
+		header_up -X-Vercel-Forwarded-For
+		header_up -CF-Connecting-IP
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {host}
+	}
+}

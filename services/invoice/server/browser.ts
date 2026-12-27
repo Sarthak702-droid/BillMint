@@ -48,21 +48,12 @@ async function launchBrowser(): Promise<Browser> {
         });
     }
 
-    // Everywhere else — local dev, `next start`, a self-hosted server, CI —
-    // prefer `puppeteer`'s bundled Chromium, or fall back to Playwright/system
-    // Chromium if postinstall scripts were skipped.
-    const puppeteer = (await import("puppeteer")).default;
-
-    const findFallbackExecutable = (): string | undefined => {
+    // Everywhere else — Docker VPS, local dev, `next start`, CI —
+    // prefer `puppeteer-core` with PUPPETEER_EXECUTABLE_PATH or system Chromium
+    // (so production Docker images can prune the bulky `puppeteer` devDependency).
+    const findSystemExecutable = (): string | undefined => {
         const envPath = process.env.PUPPETEER_EXECUTABLE_PATH?.trim();
         if (envPath && fs.existsSync(envPath)) return envPath;
-
-        try {
-            const defaultPath = puppeteer.executablePath();
-            if (defaultPath && fs.existsSync(defaultPath)) return defaultPath;
-        } catch {
-            // Fall through to Playwright / system browser discovery.
-        }
 
         const pwCache = path.join(os.homedir(), ".cache", "ms-playwright");
         if (fs.existsSync(pwCache)) {
@@ -72,27 +63,24 @@ async function launchBrowser(): Promise<Browser> {
                 .sort()
                 .reverse();
             for (const dir of dirs) {
-                const candidate = path.join(
-                    pwCache,
-                    dir,
-                    "chrome-linux64",
-                    "chrome"
-                );
-                if (fs.existsSync(candidate)) return candidate;
+                for (const sub of ["chrome-linux64", "chrome-linux", "chrome-mac"]) {
+                    const candidate = path.join(pwCache, dir, sub, "chrome");
+                    if (fs.existsSync(candidate)) return candidate;
+                }
             }
         }
 
         for (const sysPath of [
-            "/usr/bin/google-chrome",
             "/usr/bin/chromium",
             "/usr/bin/chromium-browser",
+            "/usr/bin/google-chrome",
         ]) {
             if (fs.existsSync(sysPath)) return sysPath;
         }
         return undefined;
     };
 
-    const executablePath = findFallbackExecutable();
+    const sysExecutable = findSystemExecutable();
 
     // Chromium places SingletonSocket inside XDG_RUNTIME_DIR / TMPDIR. If a
     // runner provides a long temp path (> 40 chars), Unix domain sockets fail
@@ -106,19 +94,42 @@ async function launchBrowser(): Promise<Browser> {
             ? { ...process.env, TMPDIR: "/tmp", XDG_RUNTIME_DIR: "/tmp" }
             : undefined;
 
+    if (sysExecutable) {
+        const puppeteerCore = (await import("puppeteer-core")).default;
+        return puppeteerCore.launch({
+            executablePath: sysExecutable,
+            ...(launchEnv ? { env: launchEnv } : {}),
+            args: [
+                "--no-sandbox",
+                "--disable-setuid-sandbox",
+                "--disable-dev-shm-usage",
+                "--disable-gpu",
+            ],
+            headless: true,
+        });
+    }
+
+    // Fallback for local dev machines where only full `puppeteer`'s bundled binary exists.
+    const puppeteer = (await import("puppeteer")).default;
+    const bundledPath = (() => {
+        try {
+            const p = puppeteer.executablePath();
+            return p && fs.existsSync(p) ? p : undefined;
+        } catch {
+            return undefined;
+        }
+    })();
+
     return puppeteer.launch({
-        ...(executablePath ? { executablePath } : {}),
+        ...(bundledPath ? { executablePath: bundledPath } : {}),
         ...(launchEnv ? { env: launchEnv } : {}),
-        args: ["--no-sandbox", "--disable-setuid-sandbox"],
+        args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
         headless: true,
     }) as unknown as Promise<Browser>;
 }
 
 function isAlive(browser: Browser): boolean {
-    // `connected` is the modern property; fall back for older typings.
-    if (typeof browser.connected === "boolean") return browser.connected;
-    if (typeof browser.isConnected === "function") return browser.isConnected();
-    return false;
+    return Boolean(browser.connected);
 }
 
 /**

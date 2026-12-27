@@ -1,0 +1,49 @@
+services:
+  billmint:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: billmint-app
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      - NODE_ENV=production
+      - TRUST_PROXY_HEADERS=caddy
+      - PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
+    # Bound shared memory & process logs so a free VPS never runs out of disk/RAM.
+    shm_size: "512mb"
+    expose:
+      - "3000"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: billmint-caddy
+    restart: unless-stopped
+    environment:
+      - DOMAIN=${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      billmint:
+        condition: service_healthy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  caddy_data:
+  caddy_config:

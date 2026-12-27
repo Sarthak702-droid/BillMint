@@ -68,16 +68,17 @@ export function computeSubscriptionLifecycle(
 
     const expiryMs = Date.parse(expiresAt);
     if (Number.isNaN(expiryMs)) {
+        // Fail closed if an expiresAt timestamp is corrupted/unparseable.
         return {
-            state: "active",
+            state: "expired",
             isLifetime: false,
             expiresAt,
             gracePeriodEndsAt: null,
-            daysRemaining: null,
-            graceDaysRemaining: null,
+            daysRemaining: 0,
+            graceDaysRemaining: 0,
             isReadOnlyGrace: false,
-            allowsReadAccess: true,
-            allowsWriteAccess: true,
+            allowsReadAccess: false,
+            allowsWriteAccess: false,
         };
     }
 

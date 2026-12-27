@@ -35,13 +35,26 @@ export type RazorpayPaymentResponse = {
     currency: string;
     status: "created" | "authorized" | "captured" | "refunded" | "failed";
     order_id: string | null;
+    invoice_id?: string | null;
     method?: string;
     email?: string;
     contact?: string;
     error_code?: string | null;
     error_description?: string | null;
     captured?: boolean;
+    notes?: Record<string, string>;
     created_at: number;
+};
+
+export type RazorpayInvoiceResponse = {
+    id: string;
+    entity: string;
+    subscription_id?: string | null;
+    order_id?: string | null;
+    payment_id?: string | null;
+    status: string;
+    amount: number;
+    currency: string;
 };
 
 export type RazorpaySubscriptionResponse = {
@@ -287,6 +300,15 @@ export async function fetchRazorpayPayment(
 ): Promise<RazorpayApiResult<RazorpayPaymentResponse>> {
     return razorpayRequest<RazorpayPaymentResponse>(
         `/payments/${encodeURIComponent(paymentId)}`,
+        { method: "GET" }
+    );
+}
+
+export async function fetchRazorpayInvoice(
+    invoiceId: string
+): Promise<RazorpayApiResult<RazorpayInvoiceResponse>> {
+    return razorpayRequest<RazorpayInvoiceResponse>(
+        `/invoices/${encodeURIComponent(invoiceId)}`,
         { method: "GET" }
     );
 }

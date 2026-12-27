@@ -138,6 +138,58 @@ async function getActiveMembershipForUser(
     return { ok: true, membership: { workspaceOwnerId: ownerId, role } };
 }
 
+const ERASED_CACHE_TTL_MS = 60_000;
+const ERASED_CACHE_MAX = 5_000;
+const erasedSessionCache = new Map<string, { erased: boolean; expiresAt: number }>();
+
+export function markUserErasedInSessionCache(userId: string): void {
+    const id = userId.trim();
+    if (!id) return;
+    if (erasedSessionCache.size >= ERASED_CACHE_MAX) {
+        const oldestKey = erasedSessionCache.keys().next().value;
+        if (oldestKey) erasedSessionCache.delete(oldestKey);
+    }
+    erasedSessionCache.set(id, {
+        erased: true,
+        expiresAt: Date.now() + 24 * 60 * 60_000,
+    });
+}
+
+async function isErasedUserId(userId: string): Promise<boolean> {
+    const now = Date.now();
+    const cached = erasedSessionCache.get(userId);
+    if (cached && cached.expiresAt > now) {
+        return cached.erased;
+    }
+    const supabase = getSupabaseAdmin();
+    if (!supabase) return false;
+    const { data, error } = await supabase
+        .from("erased_workspace_ids")
+        .select("workspace_owner_id")
+        .eq("workspace_owner_id", userId)
+        .maybeSingle();
+    if (error) {
+        if (
+            error.code === "42P01" ||
+            error.code === "PGRST205"
+        ) {
+            return false;
+        }
+        console.warn("[billmint:session] erased_workspace_ids check failed:", error.message);
+        return false;
+    }
+    const erased = Boolean(data);
+    if (erasedSessionCache.size >= ERASED_CACHE_MAX) {
+        const oldestKey = erasedSessionCache.keys().next().value;
+        if (oldestKey) erasedSessionCache.delete(oldestKey);
+    }
+    erasedSessionCache.set(userId, {
+        erased,
+        expiresAt: now + (erased ? 24 * 60 * 60_000 : ERASED_CACHE_TTL_MS),
+    });
+    return erased;
+}
+
 export async function getSessionUserFromRequest(
     req: NextRequest
 ): Promise<SessionUserSummary | null> {
@@ -149,8 +201,12 @@ export async function getSessionUserFromRequest(
         if (!user || typeof user.id !== "string" || !user.id.trim()) {
             return null;
         }
+        const userId = user.id.trim();
+        if (await isErasedUserId(userId)) {
+            return null;
+        }
         return {
-            id: user.id.trim(),
+            id: userId,
             email: typeof user.email === "string" ? user.email.trim() : null,
             name: typeof user.name === "string" ? user.name.trim() : null,
             emailVerified: Boolean(user.emailVerified),

@@ -1,7 +1,9 @@
 import { PRIVACY_NOTICE_VERSION } from "@/lib/legal";
 import { maskLicenseKey } from "@/lib/plans";
 import { decryptObjectFields } from "@/lib/server/fieldEncryption";
+import { markUserErasedInSessionCache } from "@/lib/server/requirePlan";
 import type { SessionUserSummary } from "@/lib/server/requirePlan";
+import { cancelRazorpaySubscriptionsForUser } from "@/lib/server/subscriptionStore";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 
 const BRAND_SENDER_ENCRYPTED_KEYS = ["email", "phone"] as const;
@@ -37,6 +39,7 @@ export type AccountExportBundle = {
         prioritySupportTickets: Array<Record<string, unknown>>;
         waitlistSignups: Array<Record<string, unknown>>;
         licenses: Array<Record<string, unknown>>;
+        razorpaySubscriptions: Array<Record<string, unknown>>;
         paymentOrders: Array<Record<string, unknown>>;
         consentLogs: Array<Record<string, unknown>>;
         auditLogs: Array<Record<string, unknown>>;
@@ -139,6 +142,7 @@ export async function exportAccountData(
         prioritySupportTickets,
         waitlistSignups,
         rawLicenses,
+        razorpaySubscriptions,
         paymentOrders,
         consentLogs,
         auditLogsOwned,
@@ -296,14 +300,20 @@ export async function exportAccountData(
                 .order("created_at", { ascending: false })
                 .limit(500)
         ),
-        email
+        user.emailVerified && email
             ? safeMany(
                   "waitlist_signups",
                   supabase
                       .from("waitlist_signups")
                       .select("id, email, plan, feature, created_at, updated_at")
-                      .ilike("email", email)
+                      .ilike("email", email.replace(/[%_\\]/g, "\\$&"))
                       .limit(20)
+              ).then((rows) =>
+                  rows.filter(
+                      (r) =>
+                          typeof r.email === "string" &&
+                          r.email.trim().toLowerCase() === email
+                  )
               )
             : Promise.resolve([]),
         safeMany(
@@ -315,6 +325,17 @@ export async function exportAccountData(
                 )
                 .eq("user_id", userId)
                 .limit(50)
+        ),
+        safeMany(
+            "razorpay_subscriptions",
+            supabase
+                .from("razorpay_subscriptions")
+                .select(
+                    "id, plan, billing_cycle, status, current_start, current_end, charge_at, paid_count, total_count, cancel_at_cycle_end, cancelled_at, created_at, updated_at"
+                )
+                .eq("user_id", userId)
+                .order("created_at", { ascending: false })
+                .limit(100)
         ),
         safeMany(
             "payment_orders",
@@ -455,6 +476,7 @@ export async function exportAccountData(
                 prioritySupportTickets,
                 waitlistSignups,
                 licenses,
+                razorpaySubscriptions,
                 paymentOrders,
                 consentLogs,
                 auditLogs,
@@ -480,9 +502,27 @@ export async function hardDeleteAccountData(
         };
     }
 
+    // Cancel any active/pending Razorpay AutoPay mandates BEFORE hard_delete_user_account
+    // marks local subscription rows cancelled (otherwise remote billing could continue silently).
+    const rzpCancel = await cancelRazorpaySubscriptionsForUser({
+        userId: user.id,
+        cancelAtCycleEnd: false,
+    });
+    if (rzpCancel.errors.length > 0) {
+        console.error(
+            "[billmint:delete-account] remote Razorpay cancel failed before erasure:",
+            rzpCancel.errors
+        );
+        return {
+            ok: false,
+            error: "Could not cancel your active Razorpay AutoPay mandate before erasing your account. Please retry in a moment or contact privacy@billmint.in so you are not billed again.",
+        };
+    }
+
     const { data, error } = await supabase.rpc("hard_delete_user_account", {
         p_user_id: user.id,
         p_user_email: user.email ? user.email.trim().toLowerCase() : null,
+        p_email_verified: user.emailVerified === true,
     });
 
     if (error) {
@@ -513,37 +553,40 @@ export async function hardDeleteAccountData(
         }
     }
 
-    // Atomically remove live payment links (and cascade-delete invoice_link_views)
-    // under the same advisory lock used by hard_delete_user_account, placing a
-    // short-lived erasure marker so in-flight link writes cannot recreate them.
-    const linksRpc = await supabase.rpc("erase_workspace_payment_links", {
-        p_workspace_owner_id: user.id,
-    });
-    if (linksRpc.error) {
-        if (isMissingSchemaError(linksRpc.error)) {
-            const linksDel = await supabase
-                .from("invoice_payment_links")
-                .delete({ count: "exact" })
-                .eq("workspace_owner_id", user.id);
-            if (linksDel.error && !isMissingSchemaError(linksDel.error)) {
-                console.error("[billmint:delete-account] invoice_payment_links delete error:", linksDel.error.message);
+    // Migration 0016 folds live payment-link erasure atomically inside hard_delete_user_account.
+    // Only invoke the standalone RPC if an older DB returned no invoice_payment_links count.
+    if (typeof counts.invoice_payment_links !== "number") {
+        const linksRpc = await supabase.rpc("erase_workspace_payment_links", {
+            p_workspace_owner_id: user.id,
+        });
+        if (linksRpc.error) {
+            if (isMissingSchemaError(linksRpc.error)) {
+                const linksDel = await supabase
+                    .from("invoice_payment_links")
+                    .delete({ count: "exact" })
+                    .eq("workspace_owner_id", user.id);
+                if (linksDel.error && !isMissingSchemaError(linksDel.error)) {
+                    console.error("[billmint:delete-account] invoice_payment_links delete error:", linksDel.error.message);
+                    return {
+                        ok: false,
+                        error: "Account erasure partially completed, but live payment links could not be deleted. Please retry erasure or contact privacy@billmint.in.",
+                    };
+                } else if (typeof linksDel.count === "number") {
+                    counts.invoice_payment_links = linksDel.count;
+                }
+            } else {
+                console.error("[billmint:delete-account] erase_workspace_payment_links error:", linksRpc.error.message);
                 return {
                     ok: false,
                     error: "Account erasure partially completed, but live payment links could not be deleted. Please retry erasure or contact privacy@billmint.in.",
                 };
-            } else if (typeof linksDel.count === "number") {
-                counts.invoice_payment_links = linksDel.count;
             }
-        } else {
-            console.error("[billmint:delete-account] erase_workspace_payment_links error:", linksRpc.error.message);
-            return {
-                ok: false,
-                error: "Account erasure partially completed, but live payment links could not be deleted. Please retry erasure or contact privacy@billmint.in.",
-            };
+        } else if (typeof linksRpc.data === "number") {
+            counts.invoice_payment_links = linksRpc.data;
         }
-    } else if (typeof linksRpc.data === "number") {
-        counts.invoice_payment_links = linksRpc.data;
     }
+
+    markUserErasedInSessionCache(user.id);
 
     return {
         ok: true,
