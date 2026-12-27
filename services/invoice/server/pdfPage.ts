@@ -1,5 +1,10 @@
 import type { Browser, Page } from "puppeteer-core";
-import { getBrowser } from "./browser";
+import {
+    cancelBrowserIdleClose,
+    getBrowser,
+    isLowMemoryMode,
+    scheduleBrowserIdleClose,
+} from "./browser";
 
 /**
  * Keeps a single warm Puppeteer Page across requests so each PDF generation
@@ -13,6 +18,7 @@ let pagePromise: Promise<Page> | null = null;
 
 /** Tail of the queue. Each caller awaits the previous one before starting. */
 let lock: Promise<unknown> = Promise.resolve();
+let activeLeases = 0;
 
 /** A4 at 96dpi, so `sm:` and `lg:` utilities resolve the way the preview does. */
 export const PDF_VIEWPORT = { width: 794, height: 1123, deviceScaleFactor: 1 };
@@ -171,6 +177,8 @@ export async function withPdfPage<T>(
             }
 
             acquiredTurn = true;
+            activeLeases += 1;
+            cancelBrowserIdleClose();
             let fnPromise: Promise<T> | undefined;
 
             try {
@@ -227,6 +235,12 @@ export async function withPdfPage<T>(
                 if (controller.signal.aborted && activePage && !activePage.isClosed()) {
                     pagePromise = null;
                     void activePage.close().catch(() => undefined);
+                }
+                activeLeases = Math.max(0, activeLeases - 1);
+                if (activeLeases === 0 && isLowMemoryMode()) {
+                    scheduleBrowserIdleClose(25_000, () => {
+                        pagePromise = null;
+                    });
                 }
             }
         });

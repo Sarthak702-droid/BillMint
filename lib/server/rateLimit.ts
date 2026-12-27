@@ -267,6 +267,7 @@ export function getClientKey(req: NextRequest): string {
     const trustProxy = process.env.TRUST_PROXY_HEADERS?.trim().toLowerCase();
     const isVercel = Boolean(process.env.VERCEL) || trustProxy === "vercel";
     const isCloudflare = trustProxy === "cloudflare";
+    const isRender = trustProxy === "render";
     const isDockerProxy = trustProxy === "caddy" || trustProxy === "nginx";
 
     if (isVercel) {
@@ -283,6 +284,16 @@ export function getClientKey(req: NextRequest): string {
     } else if (isCloudflare) {
         candidates.push(req.headers.get("cf-connecting-ip"));
         candidates.push(req.headers.get("x-real-ip"));
+    } else if (isRender) {
+        // Render appends the verified client hop to X-Forwarded-For; avoid spoofable True-Client-IP.
+        const xff = req.headers.get("x-forwarded-for");
+        if (xff) {
+            const parts = xff
+                .split(",")
+                .map((part) => part.trim())
+                .filter(Boolean);
+            candidates.push(parts[parts.length - 1] ?? null);
+        }
     } else if (isDockerProxy) {
         // Behind Caddy/Nginx Docker reverse proxy, prefer X-Real-IP set by the proxy,
         // falling back to the rightmost X-Forwarded-For hop appended by the trusted proxy.

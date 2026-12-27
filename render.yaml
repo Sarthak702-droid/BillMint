@@ -1,0 +1,78 @@
+# Render Blueprint for BillMint (Free tier, zero credit card required)
+services:
+  - type: web
+    name: billmint
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=256
+      - key: LOW_MEMORY_MODE
+        value: "true"
+      - key: PDF_SERVER_MODE
+        value: pro_only
+      - key: PUPPETEER_EXECUTABLE_PATH
+        value: /usr/bin/chromium
+      # Use "render" directly, or switch to "cloudflare" once Cloudflare orange-cloud proxy is enabled.
+      - key: TRUST_PROXY_HEADERS
+        value: render
+      - key: NEXT_PUBLIC_SITE_URL
+        sync: false
+      - key: BETTER_AUTH_URL
+        sync: false
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      # HTTPS email API (bypasses Render's blocked outbound SMTP ports 25/465/587).
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: RAZORPAY_PLAN_ID_PRO_MONTHLY
+        sync: false
+      - key: RAZORPAY_PLAN_ID_PRO_YEARLY
+        sync: false
+      - key: RAZORPAY_PLAN_ID_AGENCY_MONTHLY
+        sync: false
+      - key: RAZORPAY_PLAN_ID_AGENCY_YEARLY
+        sync: false
+      - key: BILLMINT_DATA_ENCRYPTION_KEY
+        sync: false
+      - key: FOUNDING_LIFETIME_CAP
+        value: "100"
+      - key: SECURITY_ALERT_WEBHOOK_URL
+        sync: false
+      - key: NEXT_PUBLIC_LEGAL_ENTITY_NAME
+        value: BillMint
+      - key: NEXT_PUBLIC_GRIEVANCE_OFFICER_NAME
+        sync: false
+      - key: NEXT_PUBLIC_GRIEVANCE_EMAIL
+        value: privacy@billmint.in
+      - key: NEXT_PUBLIC_BUSINESS_ADDRESS
+        sync: false

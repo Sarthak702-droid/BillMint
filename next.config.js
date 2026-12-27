@@ -71,6 +71,35 @@ const nextConfig = {
                 source: "/(.*)",
                 headers: securityHeaders,
             },
+            // Aggressive CDN cache headers so Cloudflare Free absorbs static egress
+            // and stretches Render Free's 5 GB/mo bandwidth cap.
+            {
+                source: "/_next/static/(.*)",
+                headers: [
+                    {
+                        key: "Cache-Control",
+                        value: "public, max-age=31536000, immutable",
+                    },
+                ],
+            },
+            {
+                source: "/assets/(.*)",
+                headers: [
+                    {
+                        key: "Cache-Control",
+                        value: "public, max-age=86400, stale-while-revalidate=604800",
+                    },
+                ],
+            },
+            {
+                source: "/favicon.ico",
+                headers: [
+                    {
+                        key: "Cache-Control",
+                        value: "public, max-age=86400, stale-while-revalidate=604800",
+                    },
+                ],
+            },
         ];
     },
     webpack: (config) => {

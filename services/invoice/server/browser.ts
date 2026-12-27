@@ -12,10 +12,57 @@ import type { Browser } from "puppeteer-core";
  * Chromium is expensive to start but cheap to open a page in, so the browser
  * is kept alive across requests and only pages are created and closed.
  *
+ * In `LOW_MEMORY_MODE=true` (e.g. 512 MB free-tier containers like Render/Railway),
+ * Chromium launches with constrained memory flags and automatically closes
+ * after an idle window so Node.js stays safely below the OOM ceiling.
+ *
  * The launch is memoised as a promise so concurrent requests arriving during
  * a cold start share one launch rather than each starting their own.
  */
 let browserPromise: Promise<Browser> | null = null;
+let idleCloseTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Enabled on constrained 512 MB containers (Render Free, Railway Free). */
+export function isLowMemoryMode(): boolean {
+    const raw = process.env.LOW_MEMORY_MODE?.trim().toLowerCase();
+    return raw === "true" || raw === "1" || raw === "yes";
+}
+
+export function cancelBrowserIdleClose(): void {
+    if (idleCloseTimer) {
+        clearTimeout(idleCloseTimer);
+        idleCloseTimer = null;
+    }
+}
+
+/** Schedules browser shutdown after `delayMs` of inactivity (used in low-memory mode). */
+export function scheduleBrowserIdleClose(
+    delayMs = 25_000,
+    onBeforeClose?: () => void
+): void {
+    if (!isLowMemoryMode()) return;
+    cancelBrowserIdleClose();
+    idleCloseTimer = setTimeout(() => {
+        idleCloseTimer = null;
+        onBeforeClose?.();
+        void closeBrowser();
+    }, delayMs);
+    // Never keep the Node event loop alive just for cleanup.
+    if (typeof idleCloseTimer.unref === "function") {
+        idleCloseTimer.unref();
+    }
+}
+
+const LOW_MEMORY_CHROMIUM_ARGS = [
+    "--no-zygote",
+    "--renderer-process-limit=1",
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--disable-default-apps",
+    "--disable-sync",
+    "--mute-audio",
+    "--js-flags=--max-old-space-size=128",
+];
 
 /**
  * True only on a serverless platform, where the bundled Chromium binary from
@@ -94,6 +141,8 @@ async function launchBrowser(): Promise<Browser> {
             ? { ...process.env, TMPDIR: "/tmp", XDG_RUNTIME_DIR: "/tmp" }
             : undefined;
 
+    const extraMemoryArgs = isLowMemoryMode() ? LOW_MEMORY_CHROMIUM_ARGS : [];
+
     if (sysExecutable) {
         const puppeteerCore = (await import("puppeteer-core")).default;
         return puppeteerCore.launch({
@@ -104,6 +153,7 @@ async function launchBrowser(): Promise<Browser> {
                 "--disable-setuid-sandbox",
                 "--disable-dev-shm-usage",
                 "--disable-gpu",
+                ...extraMemoryArgs,
             ],
             headless: true,
         });
@@ -123,7 +173,12 @@ async function launchBrowser(): Promise<Browser> {
     return puppeteer.launch({
         ...(bundledPath ? { executablePath: bundledPath } : {}),
         ...(launchEnv ? { env: launchEnv } : {}),
-        args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+        args: [
+            "--no-sandbox",
+            "--disable-setuid-sandbox",
+            "--disable-dev-shm-usage",
+            ...extraMemoryArgs,
+        ],
         headless: true,
     }) as unknown as Promise<Browser>;
 }
@@ -139,6 +194,8 @@ function isAlive(browser: Browser): boolean {
  * replaced rather than handed out in a dead state.
  */
 export async function getBrowser(): Promise<Browser> {
+    cancelBrowserIdleClose();
+
     if (browserPromise) {
         try {
             const existing = await browserPromise;
@@ -166,8 +223,9 @@ export async function getBrowser(): Promise<Browser> {
     return browser;
 }
 
-/** Closes the shared browser. Used on shutdown and by tests. */
+/** Closes the shared browser. Used on shutdown, idle-eviction, and by tests. */
 export async function closeBrowser(): Promise<void> {
+    cancelBrowserIdleClose();
     if (!browserPromise) return;
 
     const pending = browserPromise;

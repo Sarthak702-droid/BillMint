@@ -39,10 +39,62 @@ const transporter = nodemailer.createTransport({
     },
 });
 
-// Check if email credentials are configured
+const getResendApiKey = () => process.env.RESEND_API_KEY?.trim() || "";
+const getResendFromAddress = () => process.env.RESEND_FROM_EMAIL?.trim() || "";
+const isResendConfigured = () =>
+    getResendApiKey().length > 0 && getResendFromAddress().length > 0;
+const isSmtpConfigured = () => !!(NODEMAILER_EMAIL && NODEMAILER_PW);
+
+// Check if either Resend HTTPS API (works on SMTP-blocked hosts like Render/Railway)
+// or Gmail SMTP credentials are configured.
 const isEmailConfigured = () => {
-    return !!(NODEMAILER_EMAIL && NODEMAILER_PW);
+    return isResendConfigured() || isSmtpConfigured();
 };
+
+type ResendEmailPayload = {
+    to: string;
+    subject: string;
+    html: string;
+    attachments?: Array<{
+        filename: string;
+        content: Buffer;
+        contentType?: string;
+    }>;
+    timeoutMs?: number;
+};
+
+async function sendViaResend(payload: ResendEmailPayload): Promise<void> {
+    const apiKey = getResendApiKey();
+    const timeoutMs = Math.max(1_000, Math.min(20_000, payload.timeoutMs ?? 15_000));
+    const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+            from: getResendFromAddress(),
+            to: [payload.to],
+            subject: payload.subject,
+            html: payload.html,
+            ...(payload.attachments && payload.attachments.length > 0
+                ? {
+                      attachments: payload.attachments.map((att) => ({
+                          filename: att.filename,
+                          content: att.content.toString("base64"),
+                          ...(att.contentType ? { content_type: att.contentType } : {}),
+                      })),
+                  }
+                : {}),
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    if (!res.ok) {
+        const bodyText = await res.text().catch(() => "");
+        throw new Error(`Resend API error (${res.status}): ${bodyText.slice(0, 200)}`);
+    }
+}
 
 /** Comfortably above a real invoice PDF, well below anything worth relaying. */
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10MB
@@ -145,7 +197,7 @@ export async function sendPdfToEmailService(
     // Check if email service is configured
     if (!isEmailConfigured()) {
         console.error(
-            "Email service not configured. Please set NODEMAILER_EMAIL and NODEMAILER_PW environment variables."
+            "Email service not configured. Set RESEND_API_KEY + RESEND_FROM_EMAIL (recommended on Render/Railway) or NODEMAILER_EMAIL + NODEMAILER_PW."
         );
         throw new Error(
             "Email service not configured. Please contact the administrator."
@@ -252,20 +304,29 @@ export async function sendPdfToEmailService(
     );
 
     try {
+        const subject = `BillMint Invoice Ready: #${safeInvoiceNumber}`;
+        const attachment = {
+            filename: `BillMint-Invoice-${safeInvoiceNumber}.pdf`,
+            content: invoiceBuffer,
+            contentType: "application/pdf",
+        };
+        if (isResendConfigured()) {
+            await sendViaResend({
+                to: email,
+                subject,
+                html: emailHTML,
+                attachments: [attachment],
+            });
+            return true;
+        }
         const mailOptions: SendMailOptions = {
             // A bare display name with no address can be rewritten or flagged
             // by receiving providers.
             from: `"BillMint" <${NODEMAILER_EMAIL}>`,
             to: email,
-            subject: `BillMint Invoice Ready: #${safeInvoiceNumber}`,
+            subject,
             html: emailHTML,
-            attachments: [
-                {
-                    filename: `BillMint-Invoice-${safeInvoiceNumber}.pdf`,
-                    content: invoiceBuffer,
-                    contentType: "application/pdf",
-                },
-            ],
+            attachments: [attachment],
         };
 
         await transporter.sendMail(mailOptions);
@@ -339,6 +400,22 @@ export async function sendInvoiceEmailFromServer(
             return { sent: false, deferred: true, error: "Email delivery deadline exceeded before SMTP send." };
         }
         const socketTimeoutMs = Math.min(15_000, Math.max(1_000, smtpRemainingMs));
+        const subject = `BillMint Invoice Ready: #${safeInvoiceNumber}`;
+        const attachment = {
+            filename: `BillMint-Invoice-${safeInvoiceNumber}.pdf`,
+            content: Buffer.from(pdfBytes),
+            contentType: "application/pdf",
+        };
+        if (isResendConfigured()) {
+            await sendViaResend({
+                to: trimmedEmail,
+                subject,
+                html: emailHTML,
+                attachments: [attachment],
+                timeoutMs: socketTimeoutMs,
+            });
+            return { sent: true };
+        }
         deadlineTransport = nodemailer.createTransport({
             service: "gmail",
             auth: {
@@ -353,15 +430,9 @@ export async function sendInvoiceEmailFromServer(
         await deadlineTransport.sendMail({
             from: `"BillMint" <${NODEMAILER_EMAIL}>`,
             to: trimmedEmail,
-            subject: `BillMint Invoice Ready: #${safeInvoiceNumber}`,
+            subject,
             html: emailHTML,
-            attachments: [
-                {
-                    filename: `BillMint-Invoice-${safeInvoiceNumber}.pdf`,
-                    content: Buffer.from(pdfBytes),
-                    contentType: "application/pdf",
-                },
-            ],
+            attachments: [attachment],
         });
         return { sent: true };
     } catch (error) {
@@ -432,10 +503,19 @@ export async function sendPaymentReminderEmailFromServer(params: {
                 })
             )
         );
+        const subject = `Payment Reminder: Invoice #${safeInvoiceNumber} (${safeAmountText}) — ${safeSellerName}`;
+        if (isResendConfigured()) {
+            await sendViaResend({
+                to: trimmedEmail,
+                subject,
+                html: emailHTML,
+            });
+            return { sent: true };
+        }
         await transporter.sendMail({
             from: `"BillMint" <${NODEMAILER_EMAIL}>`,
             to: trimmedEmail,
-            subject: `Payment Reminder: Invoice #${safeInvoiceNumber} (${safeAmountText}) — ${safeSellerName}`,
+            subject,
             html: emailHTML,
         });
         return { sent: true };
