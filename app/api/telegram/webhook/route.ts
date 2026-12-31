@@ -50,7 +50,8 @@ function isMissingTelegramTableError(
     return (
         error.code === "42P01" ||
         error.code === "PGRST205" ||
-        msg.includes("telegram_subscriptions")
+        msg.includes('relation "public.telegram_subscriptions" does not exist') ||
+        msg.includes("could not find the table 'public.telegram_subscriptions'")
     );
 }
 

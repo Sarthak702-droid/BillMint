@@ -609,7 +609,7 @@ export async function runRemindersForUser(
     const telegramSubsByInvoice = new Map<string, { chatIds: string[]; slug: string | null }>();
     if (isTelegramBotTokenConfigured()) {
         const TG_PAGE_SIZE = 500;
-        for (let offset = 0; offset < 5000; offset += TG_PAGE_SIZE) {
+        for (let offset = 0; ; offset += TG_PAGE_SIZE) {
             const { data: tgRows, error: tgErr } = await supabase
                 .from("telegram_subscriptions")
                 .select("invoice_number, chat_id, invoice_payment_links!inner(slug, is_active, revoked_at)")
@@ -811,6 +811,7 @@ export async function runRemindersForUser(
                     createdLogs.push(mapLogRow(logRow));
                     continue;
                 }
+                const waRemainingMs = Math.max(2_000, Math.min(12_000, deadlineMs - Date.now()));
                 const waRes = await sendWhatsappReminderViaCloudApi({
                     phone: evaluation.recipientPhone,
                     clientName: evaluation.clientName,
@@ -822,6 +823,7 @@ export async function runRemindersForUser(
                     dueDateText: evaluation.dueDateIst,
                     sellerName: evaluation.sellerName,
                     messageText: evaluation.messageText,
+                    timeoutMs: waRemainingMs,
                 });
                 const waDoneIso = new Date().toISOString();
                 if (waRes.ok) {
@@ -1235,12 +1237,11 @@ export async function runDueRemindersCron(
     );
 
     if (
-        !hasMoreWork &&
         isTelegramConfigured() &&
         (remindersCreated > 0 || emailsSent > 0 || emailsFailed > 0 || whatsappQueued > 0 || telegramSent > 0)
     ) {
         const digestLines = [
-            `BillMint Reminders Digest (${runDate})`,
+            `BillMint Reminders Digest (${runDate})${hasMoreWork ? " [partial batch]" : ""}`,
             `Users scanned: ${usersScanned}`,
             `Reminders created: ${remindersCreated}`,
             `Emails sent: ${emailsSent} | failed: ${emailsFailed} | retried: ${emailsRetried}`,
