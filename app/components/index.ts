@@ -23,7 +23,6 @@ import PartyPicker from "./invoice/form/PartyPicker";
 import PaymentTermPresets from "./invoice/form/PaymentTermPresets";
 import AutosaveIndicator from "./invoice/form/AutosaveIndicator";
 import TemplateGallery from "./invoice/form/TemplateGallery";
-import VoiceInput from "./invoice/form/VoiceInput";
 
 // Form / Wizard
 import WizardNavigation from "./invoice/form/wizard/WizardNavigation";
@@ -127,7 +126,6 @@ export {
     PaymentTermPresets,
     AutosaveIndicator,
     TemplateGallery,
-    VoiceInput,
     WizardNavigation,
     WizardStep,
     WizardProgress,

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useState } from "react";
+import React, { useCallback } from "react";
 
 // RHF
 import { useFieldArray, useFormContext } from "react-hook-form";
@@ -14,8 +14,6 @@ import {
     useSensor,
     useSensors,
     DragEndEvent,
-    DragOverlay,
-    UniqueIdentifier,
 } from "@dnd-kit/core";
 import {
     SortableContext,
@@ -71,15 +69,11 @@ const Items = () => {
     };
 
     // DnD
-    const [activeId, setActiveId] = useState<UniqueIdentifier>();
-
     const sensors = useSensors(useSensor(MouseSensor), useSensor(TouchSensor));
 
     const handleDragEnd = useCallback(
         async (event: DragEndEvent) => {
             const { active, over } = event;
-            setActiveId(active.id);
-
             if (active.id !== over?.id) {
                 const oldIndex = fields.findIndex(
                     (item) => item.id === active.id
@@ -100,10 +94,6 @@ const Items = () => {
             <DndContext
                 sensors={sensors}
                 collisionDetection={closestCenter}
-                onDragStart={(event) => {
-                    const { active } = event;
-                    setActiveId(active.id);
-                }}
                 onDragEnd={handleDragEnd}
             >
                 <SortableContext

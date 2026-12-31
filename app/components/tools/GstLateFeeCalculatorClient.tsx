@@ -76,17 +76,17 @@ export default function GstLateFeeCalculatorClient() {
         <div className="grid gap-6 lg:grid-cols-12">
             <Card className="lg:col-span-7">
                 <CardHeader>
-                    <CardTitle className="text-base">Return Filing Details</CardTitle>
+                    <CardTitle as="h2" className="text-base">Return Filing Details</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">
-                            <Label className="text-xs">GST Return Type</Label>
+                            <Label htmlFor="latefee-return-type" className="text-xs">GST Return Type</Label>
                             <Select
                                 value={returnType}
                                 onValueChange={(v) => setReturnType(v as "gstr3b" | "gstr1")}
                             >
-                                <SelectTrigger>
+                                <SelectTrigger id="latefee-return-type">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -96,14 +96,14 @@ export default function GstLateFeeCalculatorClient() {
                             </Select>
                         </div>
                         <div className="space-y-1.5">
-                            <Label className="text-xs">Annual Aggregate Turnover</Label>
+                            <Label htmlFor="latefee-turnover" className="text-xs">Annual Aggregate Turnover</Label>
                             <Select
                                 value={turnoverBand}
                                 onValueChange={(v) =>
                                     setTurnoverBand(v as "up_to_1_5" | "1_5_to_5" | "above_5")
                                 }
                             >
-                                <SelectTrigger>
+                                <SelectTrigger id="latefee-turnover">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -117,16 +117,18 @@ export default function GstLateFeeCalculatorClient() {
 
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">
-                            <Label className="text-xs">Statutory Due Date</Label>
+                            <Label htmlFor="latefee-due-date" className="text-xs">Statutory Due Date</Label>
                             <Input
+                                id="latefee-due-date"
                                 type="date"
                                 value={dueDate}
                                 onChange={(e) => setDueDate(e.target.value)}
                             />
                         </div>
                         <div className="space-y-1.5">
-                            <Label className="text-xs">Actual / Planned Filing Date</Label>
+                            <Label htmlFor="latefee-filing-date" className="text-xs">Actual / Planned Filing Date</Label>
                             <Input
+                                id="latefee-filing-date"
                                 type="date"
                                 value={filingDate}
                                 onChange={(e) => setFilingDate(e.target.value)}
@@ -146,8 +148,9 @@ export default function GstLateFeeCalculatorClient() {
 
                     {returnType === "gstr3b" && !isNilReturn && (
                         <div className="space-y-1.5">
-                            <Label className="text-xs">Net Cash Tax Liability (₹)</Label>
+                            <Label htmlFor="latefee-cash-tax" className="text-xs">Net Cash Tax Liability (₹)</Label>
                             <Input
+                                id="latefee-cash-tax"
                                 type="number"
                                 min={0}
                                 value={netCashTax}
@@ -164,7 +167,7 @@ export default function GstLateFeeCalculatorClient() {
 
             <Card className="lg:col-span-5">
                 <CardHeader className="flex flex-row items-center justify-between pb-3">
-                    <CardTitle className="text-base">Estimated Liability</CardTitle>
+                    <CardTitle as="h2" className="text-base">Estimated Liability</CardTitle>
                     <Badge variant={calc.delayDays > 0 ? "destructive" : "secondary"}>
                         {calc.delayDays} day{calc.delayDays === 1 ? "" : "s"} late
                     </Badge>

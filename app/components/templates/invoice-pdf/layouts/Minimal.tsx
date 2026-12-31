@@ -20,7 +20,7 @@ import {
  */
 export default function Minimal(props: TemplateProps) {
     const ctx = templateCtx(props);
-    const { data, labels, theme, scale } = ctx;
+    const { data, labels, theme } = ctx;
 
     return (
         <TemplateFrame ctx={ctx}>

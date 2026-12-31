@@ -37,6 +37,8 @@ import { setRequestLocale } from "next-intl/server";
 import { getMessages } from "@/i18n/messages";
 import { notFound } from "next/navigation";
 
+const isVercelDeployment = process.env.VERCEL === "1";
+
 /**
  * Per-locale metadata.
  *
@@ -138,7 +140,10 @@ export default async function LocaleLayout(props: {
                     type="application/ld+json"
                     id="json-ld"
                     dangerouslySetInnerHTML={{
-                        __html: JSON.stringify(buildJsonLd(locale)),
+                        __html: JSON.stringify(buildJsonLd(locale)).replace(
+                            /</g,
+                            "\\u003c"
+                        ),
                     }}
                 />
             </head>
@@ -158,8 +163,8 @@ export default async function LocaleLayout(props: {
                         {/* Toast component */}
                         <Toaster />
 
-                        {/* Vercel analytics */}
-                        <Analytics />
+                        {/* Vercel analytics — only inject when running on Vercel to avoid 404s on self-hosted deploys */}
+                        {isVercelDeployment && <Analytics />}
                     </Providers>
                 </NextIntlClientProvider>
             </body>

@@ -170,7 +170,10 @@ export default async function LandingContent({
             <script
                 type="application/ld+json"
                 dangerouslySetInnerHTML={{
-                    __html: JSON.stringify(buildFaqJsonLd(faqs)),
+                    __html: JSON.stringify(buildFaqJsonLd(faqs)).replace(
+                        /</g,
+                        "\\u003c"
+                    ),
                 }}
             />
         </section>

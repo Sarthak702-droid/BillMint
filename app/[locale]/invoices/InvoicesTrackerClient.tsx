@@ -1671,6 +1671,7 @@ export default function InvoicesTrackerClient() {
                                         onChange={(e) =>
                                             setSearch(e.target.value)
                                         }
+                                        aria-label="Search invoices"
                                         placeholder="Search #invoice, client, GSTIN…"
                                         className="h-9 rounded-lg border-border/80 bg-background pl-8 pr-8 text-sm transition-colors focus-visible:border-emerald-500/60"
                                     />

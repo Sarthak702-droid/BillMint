@@ -143,13 +143,13 @@ export default function TdsCalculatorClient() {
         <div className="grid gap-6 lg:grid-cols-12">
             <Card className="lg:col-span-7">
                 <CardHeader>
-                    <CardTitle className="text-base">Enter Payment Details</CardTitle>
+                    <CardTitle as="h2" className="text-base">Enter Payment Details</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
                     <div className="space-y-1.5">
-                        <Label className="text-xs">Income Tax Section</Label>
+                        <Label htmlFor="tds-section" className="text-xs">Income Tax Section</Label>
                         <Select value={sectionId} onValueChange={setSectionId}>
-                            <SelectTrigger>
+                            <SelectTrigger id="tds-section">
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -165,8 +165,9 @@ export default function TdsCalculatorClient() {
 
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">
-                            <Label className="text-xs">Base / Taxable Amount (₹, excl. GST)</Label>
+                            <Label htmlFor="tds-base-amount" className="text-xs">Base / Taxable Amount (₹, excl. GST)</Label>
                             <Input
+                                id="tds-base-amount"
                                 type="number"
                                 min={0}
                                 value={taxableAmount}
@@ -174,8 +175,9 @@ export default function TdsCalculatorClient() {
                             />
                         </div>
                         <div className="space-y-1.5">
-                            <Label className="text-xs">GST Rate on Invoice (%)</Label>
+                            <Label htmlFor="tds-gst-rate" className="text-xs">GST Rate on Invoice (%)</Label>
                             <Input
+                                id="tds-gst-rate"
                                 type="number"
                                 min={0}
                                 max={28}
@@ -211,7 +213,7 @@ export default function TdsCalculatorClient() {
 
             <Card className="lg:col-span-5">
                 <CardHeader className="flex flex-row items-center justify-between pb-3">
-                    <CardTitle className="text-base">TDS Breakdown</CardTitle>
+                    <CardTitle as="h2" className="text-base">TDS Breakdown</CardTitle>
                     <Badge variant={hasPan ? "secondary" : "destructive"}>
                         {result.effectiveRate}% TDS
                     </Badge>

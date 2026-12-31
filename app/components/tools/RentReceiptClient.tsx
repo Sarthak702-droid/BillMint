@@ -83,29 +83,32 @@ export default function RentReceiptClient() {
             <div className="print-hidden min-w-0 space-y-4 xl:col-span-5">
                 <Card>
                     <CardHeader className="pb-3">
-                        <CardTitle className="text-base">HRA Rent Receipt Details</CardTitle>
+                        <CardTitle as="h2" className="text-base">HRA Rent Receipt Details</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3">
                         <div className="space-y-1">
-                            <Label className="text-xs">Tenant Name (Employee)</Label>
+                            <Label htmlFor="rent-tenant-name" className="text-xs">Tenant Name (Employee)</Label>
                             <Input
+                                id="rent-tenant-name"
                                 value={tenantName}
                                 onChange={(e) => setTenantName(e.target.value)}
                             />
                         </div>
                         <div className="grid gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
-                                <Label className="text-xs">Landlord Name</Label>
+                                <Label htmlFor="rent-landlord-name" className="text-xs">Landlord Name</Label>
                                 <Input
+                                    id="rent-landlord-name"
                                     value={landlordName}
                                     onChange={(e) => setLandlordName(e.target.value)}
                                 />
                             </div>
                             <div className="space-y-1">
-                                <Label className="text-xs">
+                                <Label htmlFor="rent-landlord-pan" className="text-xs">
                                     Landlord PAN {needsPan ? "(Required > ₹1L/yr)" : "(Optional)"}
                                 </Label>
                                 <Input
+                                    id="rent-landlord-pan"
                                     value={landlordPan}
                                     onChange={(e) => setLandlordPan(e.target.value.toUpperCase())}
                                     placeholder="ABCDE1234F"
@@ -114,16 +117,18 @@ export default function RentReceiptClient() {
                             </div>
                         </div>
                         <div className="space-y-1">
-                            <Label className="text-xs">Rented Property Address</Label>
+                            <Label htmlFor="rent-property-address" className="text-xs">Rented Property Address</Label>
                             <Input
+                                id="rent-property-address"
                                 value={propertyAddress}
                                 onChange={(e) => setPropertyAddress(e.target.value)}
                             />
                         </div>
                         <div className="grid gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
-                                <Label className="text-xs">Monthly Rent (₹)</Label>
+                                <Label htmlFor="rent-monthly-rent" className="text-xs">Monthly Rent (₹)</Label>
                                 <Input
+                                    id="rent-monthly-rent"
                                     type="number"
                                     min={0}
                                     value={monthlyRent}
@@ -131,9 +136,9 @@ export default function RentReceiptClient() {
                                 />
                             </div>
                             <div className="space-y-1">
-                                <Label className="text-xs">Payment Mode</Label>
+                                <Label htmlFor="rent-payment-mode" className="text-xs">Payment Mode</Label>
                                 <Select value={paymentMode} onValueChange={setPaymentMode}>
-                                    <SelectTrigger>
+                                    <SelectTrigger id="rent-payment-mode">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -149,12 +154,12 @@ export default function RentReceiptClient() {
                         </div>
                         <div className="grid gap-3 sm:grid-cols-3">
                             <div className="space-y-1">
-                                <Label className="text-xs">Receipt Period</Label>
+                                <Label htmlFor="rent-period" className="text-xs">Receipt Period</Label>
                                 <Select
                                     value={frequency}
                                     onValueChange={(v) => setFrequency(v as Frequency)}
                                 >
-                                    <SelectTrigger>
+                                    <SelectTrigger id="rent-period">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -165,16 +170,18 @@ export default function RentReceiptClient() {
                                 </Select>
                             </div>
                             <div className="space-y-1">
-                                <Label className="text-xs">Start Month</Label>
+                                <Label htmlFor="rent-start-month" className="text-xs">Start Month</Label>
                                 <Input
+                                    id="rent-start-month"
                                     type="month"
                                     value={startMonth}
                                     onChange={(e) => setStartMonth(e.target.value)}
                                 />
                             </div>
                             <div className="space-y-1">
-                                <Label className="text-xs">No. of Receipts</Label>
+                                <Label htmlFor="rent-receipt-count" className="text-xs">No. of Receipts</Label>
                                 <Input
+                                    id="rent-receipt-count"
                                     type="number"
                                     min={1}
                                     max={frequency === "yearly" ? 1 : 12}

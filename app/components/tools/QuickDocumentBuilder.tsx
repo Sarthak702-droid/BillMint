@@ -267,28 +267,31 @@ export default function QuickDocumentBuilder({
             <div className="print-hidden min-w-0 space-y-4 xl:col-span-5">
                 <Card>
                     <CardHeader className="pb-3">
-                        <CardTitle className="text-base">Document Details</CardTitle>
+                        <CardTitle as="h2" className="text-base">Document Details</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3">
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
-                                <Label className="text-xs">{cfg.numberLabel}</Label>
+                                <Label htmlFor="qdb-doc-number" className="text-xs">{cfg.numberLabel}</Label>
                                 <Input
+                                    id="qdb-doc-number"
                                     value={docNumber}
                                     onChange={(e) => setDocNumber(e.target.value)}
                                 />
                             </div>
                             <div className="space-y-1">
-                                <Label className="text-xs">Date</Label>
+                                <Label htmlFor="qdb-doc-date" className="text-xs">Date</Label>
                                 <Input
+                                    id="qdb-doc-date"
                                     type="date"
                                     value={docDate}
                                     onChange={(e) => setDocDate(e.target.value)}
                                 />
                             </div>
                             <div className="space-y-1">
-                                <Label className="text-xs">{cfg.secondaryDateLabel}</Label>
+                                <Label htmlFor="qdb-secondary-date" className="text-xs">{cfg.secondaryDateLabel}</Label>
                                 <Input
+                                    id="qdb-secondary-date"
                                     type="date"
                                     value={secondaryDate}
                                     onChange={(e) => setSecondaryDate(e.target.value)}
@@ -296,8 +299,9 @@ export default function QuickDocumentBuilder({
                             </div>
                             {cfg.showAdvanceField && (
                                 <div className="space-y-1">
-                                    <Label className="text-xs">PO / Ref No.</Label>
+                                    <Label htmlFor="qdb-po-number" className="text-xs">PO / Ref No.</Label>
                                     <Input
+                                        id="qdb-po-number"
                                         value={poNumber}
                                         onChange={(e) => setPoNumber(e.target.value)}
                                         placeholder="Optional PO#"
@@ -308,8 +312,9 @@ export default function QuickDocumentBuilder({
 
                         {cfg.showAdvanceField && (
                             <div className="space-y-1">
-                                <Label className="text-xs">Advance Payable (%)</Label>
+                                <Label htmlFor="qdb-advance-pct" className="text-xs">Advance Payable (%)</Label>
                                 <Input
+                                    id="qdb-advance-pct"
                                     type="number"
                                     min={0}
                                     max={100}
@@ -323,6 +328,7 @@ export default function QuickDocumentBuilder({
                             <div className="flex flex-wrap items-center gap-2 pt-1">
                                 <button
                                     type="button"
+                                    aria-pressed={gstEnabled}
                                     onClick={() => setGstEnabled((v) => !v)}
                                     className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
                                         gstEnabled
@@ -336,6 +342,7 @@ export default function QuickDocumentBuilder({
                                     <div className="inline-flex rounded-md border border-border bg-muted p-0.5 text-xs">
                                         <button
                                             type="button"
+                                            aria-pressed={supplyType === "intra"}
                                             onClick={() => setSupplyType("intra")}
                                             className={`rounded px-2.5 py-1 font-medium ${
                                                 supplyType === "intra"
@@ -347,6 +354,7 @@ export default function QuickDocumentBuilder({
                                         </button>
                                         <button
                                             type="button"
+                                            aria-pressed={supplyType === "inter"}
                                             onClick={() => setSupplyType("inter")}
                                             className={`rounded px-2.5 py-1 font-medium ${
                                                 supplyType === "inter"
@@ -364,32 +372,36 @@ export default function QuickDocumentBuilder({
                         {cfg.showChallanFields && (
                             <div className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2">
                                 <div className="space-y-1">
-                                    <Label className="text-xs">Transporter Name</Label>
+                                    <Label htmlFor="qdb-transporter" className="text-xs">Transporter Name</Label>
                                     <Input
+                                        id="qdb-transporter"
                                         value={transporter}
                                         onChange={(e) => setTransporter(e.target.value)}
                                         placeholder="BlueDart / Self"
                                     />
                                 </div>
                                 <div className="space-y-1">
-                                    <Label className="text-xs">Vehicle No.</Label>
+                                    <Label htmlFor="qdb-vehicle" className="text-xs">Vehicle No.</Label>
                                     <Input
+                                        id="qdb-vehicle"
                                         value={vehicleNumber}
                                         onChange={(e) => setVehicleNumber(e.target.value)}
                                         placeholder="KA-01-AB-1234"
                                     />
                                 </div>
                                 <div className="space-y-1">
-                                    <Label className="text-xs">E-Way Bill Ref</Label>
+                                    <Label htmlFor="qdb-eway" className="text-xs">E-Way Bill Ref</Label>
                                     <Input
+                                        id="qdb-eway"
                                         value={ewayBill}
                                         onChange={(e) => setEwayBill(e.target.value)}
                                         placeholder="12-digit number"
                                     />
                                 </div>
                                 <div className="space-y-1">
-                                    <Label className="text-xs">Reason for Supply</Label>
+                                    <Label htmlFor="qdb-reason" className="text-xs">Reason for Supply</Label>
                                     <Input
+                                        id="qdb-reason"
                                         value={supplyReason}
                                         onChange={(e) => setSupplyReason(e.target.value)}
                                     />
@@ -401,21 +413,23 @@ export default function QuickDocumentBuilder({
 
                 <Card>
                     <CardHeader className="pb-3">
-                        <CardTitle className="text-base">Seller &amp; Client</CardTitle>
+                        <CardTitle as="h2" className="text-base">Seller &amp; Client</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3">
                         <div className="grid gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
-                                <Label className="text-xs">From (Your Name / Business)</Label>
+                                <Label htmlFor="qdb-seller-name" className="text-xs">From (Your Name / Business)</Label>
                                 <Input
+                                    id="qdb-seller-name"
                                     value={sellerName}
                                     onChange={(e) => setSellerName(e.target.value)}
                                 />
                             </div>
                             {mode !== "bill_of_supply" && (
                                 <div className="space-y-1">
-                                    <Label className="text-xs">Your GSTIN</Label>
+                                    <Label htmlFor="qdb-seller-gstin" className="text-xs">Your GSTIN</Label>
                                     <Input
+                                        id="qdb-seller-gstin"
                                         value={sellerGstin}
                                         onChange={(e) => setSellerGstin(e.target.value.toUpperCase())}
                                         placeholder="29AAAAA0000A1Z5"
@@ -423,8 +437,9 @@ export default function QuickDocumentBuilder({
                                 </div>
                             )}
                             <div className="space-y-1 sm:col-span-2">
-                                <Label className="text-xs">Your Address / City, State</Label>
+                                <Label htmlFor="qdb-seller-addr" className="text-xs">Your Address / City, State</Label>
                                 <Input
+                                    id="qdb-seller-addr"
                                     value={sellerAddress}
                                     onChange={(e) => setSellerAddress(e.target.value)}
                                 />
@@ -433,16 +448,18 @@ export default function QuickDocumentBuilder({
 
                         <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
                             <div className="space-y-1">
-                                <Label className="text-xs">Bill / Ship To</Label>
+                                <Label htmlFor="qdb-buyer-name" className="text-xs">Bill / Ship To</Label>
                                 <Input
+                                    id="qdb-buyer-name"
                                     value={buyerName}
                                     onChange={(e) => setBuyerName(e.target.value)}
                                 />
                             </div>
                             {mode !== "bill_of_supply" && (
                                 <div className="space-y-1">
-                                    <Label className="text-xs">Client GSTIN</Label>
+                                    <Label htmlFor="qdb-buyer-gstin" className="text-xs">Client GSTIN</Label>
                                     <Input
+                                        id="qdb-buyer-gstin"
                                         value={buyerGstin}
                                         onChange={(e) => setBuyerGstin(e.target.value.toUpperCase())}
                                         placeholder="Optional"
@@ -450,8 +467,9 @@ export default function QuickDocumentBuilder({
                                 </div>
                             )}
                             <div className="space-y-1 sm:col-span-2">
-                                <Label className="text-xs">Client Address</Label>
+                                <Label htmlFor="qdb-buyer-addr" className="text-xs">Client Address</Label>
                                 <Input
+                                    id="qdb-buyer-addr"
                                     value={buyerAddress}
                                     onChange={(e) => setBuyerAddress(e.target.value)}
                                 />
@@ -460,8 +478,9 @@ export default function QuickDocumentBuilder({
 
                         {cfg.showUpiQr && (
                             <div className="space-y-1 border-t border-border pt-3">
-                                <Label className="text-xs">UPI ID (adds scannable QR code)</Label>
+                                <Label htmlFor="qdb-upi-id" className="text-xs">UPI ID (adds scannable QR code)</Label>
                                 <Input
+                                    id="qdb-upi-id"
                                     value={upiId}
                                     onChange={(e) => setUpiId(e.target.value)}
                                     placeholder="yourname@okaxis"
@@ -478,7 +497,7 @@ export default function QuickDocumentBuilder({
 
                 <Card>
                     <CardHeader className="flex flex-row items-center justify-between pb-3">
-                        <CardTitle className="text-base">Line Items</CardTitle>
+                        <CardTitle as="h2" className="text-base">Line Items</CardTitle>
                         <Button type="button" variant="outline" size="sm" onClick={addItem}>
                             <Plus className="mr-1 h-3.5 w-3.5" />
                             Add Row
@@ -494,6 +513,7 @@ export default function QuickDocumentBuilder({
                                     <Input
                                         value={item.name}
                                         onChange={(e) => updateItem(item.id, { name: e.target.value })}
+                                        aria-label="Item or service description"
                                         placeholder="Item or service description"
                                         className="flex-1"
                                     />
@@ -512,6 +532,7 @@ export default function QuickDocumentBuilder({
                                     <Input
                                         value={item.code}
                                         onChange={(e) => updateItem(item.id, { code: e.target.value })}
+                                        aria-label={cfg.codeLabel}
                                         placeholder={cfg.codeLabel}
                                     />
                                     <Input
@@ -521,6 +542,7 @@ export default function QuickDocumentBuilder({
                                         onChange={(e) =>
                                             updateItem(item.id, { qty: Math.max(0, Number(e.target.value) || 0) })
                                         }
+                                        aria-label="Quantity"
                                         placeholder="Qty"
                                     />
                                     <Input
@@ -530,6 +552,7 @@ export default function QuickDocumentBuilder({
                                         onChange={(e) =>
                                             updateItem(item.id, { rate: Math.max(0, Number(e.target.value) || 0) })
                                         }
+                                        aria-label="Unit rate in INR"
                                         placeholder="Rate ₹"
                                     />
                                     {gstEnabled && (
@@ -543,6 +566,7 @@ export default function QuickDocumentBuilder({
                                                     gstPct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
                                                 })
                                             }
+                                            aria-label="GST percentage"
                                             placeholder="GST %"
                                         />
                                     )}
@@ -554,8 +578,9 @@ export default function QuickDocumentBuilder({
 
                 <Card>
                     <CardContent className="space-y-2 pt-5">
-                        <Label className="text-xs">Notes &amp; Terms</Label>
+                        <Label htmlFor="qdb-notes" className="text-xs">Notes &amp; Terms</Label>
                         <Textarea
+                            id="qdb-notes"
                             rows={2}
                             value={notes}
                             onChange={(e) => setNotes(e.target.value)}

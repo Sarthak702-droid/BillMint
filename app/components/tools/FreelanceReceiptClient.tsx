@@ -54,20 +54,22 @@ export default function FreelanceReceiptClient() {
             <div className="print-hidden min-w-0 space-y-4 xl:col-span-5">
                 <Card>
                     <CardHeader className="pb-3">
-                        <CardTitle className="text-base">Receipt &amp; TDS Details</CardTitle>
+                        <CardTitle as="h2" className="text-base">Receipt &amp; TDS Details</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3">
                         <div className="grid gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
-                                <Label className="text-xs">Receipt No.</Label>
+                                <Label htmlFor="fr-receipt-no" className="text-xs">Receipt No.</Label>
                                 <Input
+                                    id="fr-receipt-no"
                                     value={receiptNo}
                                     onChange={(e) => setReceiptNo(e.target.value)}
                                 />
                             </div>
                             <div className="space-y-1">
-                                <Label className="text-xs">Payment Date</Label>
+                                <Label htmlFor="fr-payment-date" className="text-xs">Payment Date</Label>
                                 <Input
+                                    id="fr-payment-date"
                                     type="date"
                                     value={paymentDate}
                                     onChange={(e) => setPaymentDate(e.target.value)}
@@ -76,15 +78,17 @@ export default function FreelanceReceiptClient() {
                         </div>
                         <div className="grid gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
-                                <Label className="text-xs">Freelancer / Contractor Name</Label>
+                                <Label htmlFor="fr-freelancer-name" className="text-xs">Freelancer / Contractor Name</Label>
                                 <Input
+                                    id="fr-freelancer-name"
                                     value={freelancerName}
                                     onChange={(e) => setFreelancerName(e.target.value)}
                                 />
                             </div>
                             <div className="space-y-1">
-                                <Label className="text-xs">Your PAN (Optional)</Label>
+                                <Label htmlFor="fr-freelancer-pan" className="text-xs">Your PAN (Optional)</Label>
                                 <Input
+                                    id="fr-freelancer-pan"
                                     value={freelancerPan}
                                     onChange={(e) => setFreelancerPan(e.target.value.toUpperCase())}
                                     placeholder="ABCDE1234F"
@@ -94,31 +98,35 @@ export default function FreelanceReceiptClient() {
                         </div>
                         <div className="grid gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
-                                <Label className="text-xs">Received From (Client)</Label>
+                                <Label htmlFor="fr-client-name" className="text-xs">Received From (Client)</Label>
                                 <Input
+                                    id="fr-client-name"
                                     value={clientName}
                                     onChange={(e) => setClientName(e.target.value)}
                                 />
                             </div>
                             <div className="space-y-1">
-                                <Label className="text-xs">Against Invoice / Contract Ref</Label>
+                                <Label htmlFor="fr-invoice-ref" className="text-xs">Against Invoice / Contract Ref</Label>
                                 <Input
+                                    id="fr-invoice-ref"
                                     value={invoiceRef}
                                     onChange={(e) => setInvoiceRef(e.target.value)}
                                 />
                             </div>
                         </div>
                         <div className="space-y-1">
-                            <Label className="text-xs">Service / Milestone Description</Label>
+                            <Label htmlFor="fr-milestone" className="text-xs">Service / Milestone Description</Label>
                             <Input
+                                id="fr-milestone"
                                 value={milestone}
                                 onChange={(e) => setMilestone(e.target.value)}
                             />
                         </div>
                         <div className="grid gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
-                                <Label className="text-xs">Gross Fee (₹)</Label>
+                                <Label htmlFor="fr-gross-amount" className="text-xs">Gross Fee (₹)</Label>
                                 <Input
+                                    id="fr-gross-amount"
                                     type="number"
                                     min={0}
                                     value={grossAmount}
@@ -126,9 +134,9 @@ export default function FreelanceReceiptClient() {
                                 />
                             </div>
                             <div className="space-y-1">
-                                <Label className="text-xs">TDS Deducted</Label>
+                                <Label htmlFor="fr-tds-rate" className="text-xs">TDS Deducted</Label>
                                 <Select value={tdsRate} onValueChange={setTdsRate}>
-                                    <SelectTrigger>
+                                    <SelectTrigger id="fr-tds-rate">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -143,9 +151,9 @@ export default function FreelanceReceiptClient() {
                         </div>
                         <div className="grid gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
-                                <Label className="text-xs">Payment Mode</Label>
+                                <Label htmlFor="fr-payment-mode" className="text-xs">Payment Mode</Label>
                                 <Select value={paymentMode} onValueChange={setPaymentMode}>
-                                    <SelectTrigger>
+                                    <SelectTrigger id="fr-payment-mode">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -159,16 +167,18 @@ export default function FreelanceReceiptClient() {
                                 </Select>
                             </div>
                             <div className="space-y-1">
-                                <Label className="text-xs">UTR / Transaction Ref</Label>
+                                <Label htmlFor="fr-utr-ref" className="text-xs">UTR / Transaction Ref</Label>
                                 <Input
+                                    id="fr-utr-ref"
                                     value={utrRef}
                                     onChange={(e) => setUtrRef(e.target.value)}
                                 />
                             </div>
                         </div>
                         <div className="space-y-1">
-                            <Label className="text-xs">Acknowledgement Note</Label>
+                            <Label htmlFor="fr-notes" className="text-xs">Acknowledgement Note</Label>
                             <Textarea
+                                id="fr-notes"
                                 rows={2}
                                 value={notes}
                                 onChange={(e) => setNotes(e.target.value)}

@@ -91,6 +91,7 @@ export default function SacCodeFinderClient({ locale }: { locale: string }) {
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
                         type="search"
+                        aria-label="Search SAC or HSN codes"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         placeholder="Search by code (998314), service (design, SEO, CA, coaching), or D2C product..."

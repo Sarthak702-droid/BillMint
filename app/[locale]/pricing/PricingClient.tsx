@@ -245,8 +245,17 @@ export default function PricingClient() {
             intent === "agency" ||
             intent === "founding_lifetime"
         ) {
+            const resolvedCycle: OfferBillingCycle =
+                intent === "founding_lifetime"
+                    ? "one_time"
+                    : intent === "pro_monthly"
+                      ? "monthly"
+                      : "yearly";
             if (intent === "pro_monthly") setCycle("monthly");
-            openWaitlist(intent);
+            setSelectedPlan(intent);
+            setSelectedCycle(resolvedCycle);
+            setSelectedTab("waitlist");
+            setModalOpen(true);
         } else {
             return;
         }

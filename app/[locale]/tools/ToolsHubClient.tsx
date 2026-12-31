@@ -260,7 +260,7 @@ export default function ToolsHubClient({ locale }: { locale: string }) {
                         <Card className="bg-muted/30">
                             <CardHeader className="pb-2">
                                 <div className="flex items-center justify-between">
-                                    <CardTitle className="flex items-center gap-2 text-sm">
+                                    <CardTitle as="h2" className="flex items-center gap-2 text-sm">
                                         <Calculator className="h-4 w-4 text-emerald-600" />
                                         Quick GST Check ({gstRate}%)
                                     </CardTitle>
@@ -319,7 +319,7 @@ export default function ToolsHubClient({ locale }: { locale: string }) {
                         {/* Quick SAC Copy */}
                         <Card className="bg-muted/30">
                             <CardHeader className="pb-2">
-                                <CardTitle className="flex items-center gap-2 text-sm">
+                                <CardTitle as="h2" className="flex items-center gap-2 text-sm">
                                     <Hash className="h-4 w-4 text-emerald-600" />
                                     Popular SAC Codes
                                 </CardTitle>
@@ -349,7 +349,7 @@ export default function ToolsHubClient({ locale }: { locale: string }) {
                         {/* Quick UPI QR */}
                         <Card className="bg-muted/30">
                             <CardHeader className="pb-2">
-                                <CardTitle className="flex items-center gap-2 text-sm">
+                                <CardTitle as="h2" className="flex items-center gap-2 text-sm">
                                     <QrCode className="h-4 w-4 text-emerald-600" />
                                     Instant UPI QR Preview
                                 </CardTitle>
@@ -435,7 +435,7 @@ export default function ToolsHubClient({ locale }: { locale: string }) {
                                                 {tool.badge}
                                             </Badge>
                                         </div>
-                                        <CardTitle className="mt-2 text-base">
+                                        <CardTitle as="h2" className="mt-2 text-base">
                                             <Link
                                                 href={href}
                                                 className="underline-offset-4 hover:underline"

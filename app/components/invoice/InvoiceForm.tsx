@@ -69,7 +69,7 @@ const InvoiceForm = () => {
         } else {
             return _t("form.newInvBadge");
         }
-    }, [invoiceNumber]);
+    }, [invoiceNumber, _t]);
 
     const setDocumentType = (next: "tax_invoice" | "bill_of_supply") => {
         setValue("details.documentType", next, {

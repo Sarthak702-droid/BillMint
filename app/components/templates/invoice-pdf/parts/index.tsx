@@ -592,7 +592,7 @@ export function PaymentBlock({ ctx }: { ctx: PartCtx }) {
 }
 
 export function NotesBlock({ ctx }: { ctx: PartCtx }) {
-    const { data, labels, scale, locale } = ctx;
+    const { data, labels, scale } = ctx;
     const { details } = data;
     if (!details.additionalNotes && !details.paymentTerms) return null;
 
@@ -629,7 +629,7 @@ export function NotesBlock({ ctx }: { ctx: PartCtx }) {
 }
 
 export function SignatureBlock({ ctx }: { ctx: PartCtx }) {
-    const { data, labels, scale, locale } = ctx;
+    const { data, labels, scale } = ctx;
     const { details, sender } = data;
     const signature = details.signature?.data;
     if (!signature) return null;
@@ -666,7 +666,7 @@ export function SignatureBlock({ ctx }: { ctx: PartCtx }) {
 }
 
 export function ContactFooter({ ctx }: { ctx: PartCtx }) {
-    const { data, labels, scale, locale } = ctx;
+    const { data, labels, scale } = ctx;
     const { sender } = data;
     return (
         <div className={`${scale.label} text-gray-500`}>
