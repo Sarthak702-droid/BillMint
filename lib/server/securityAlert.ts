@@ -6,6 +6,8 @@
  * SIEM) and optionally posts to `SECURITY_ALERT_WEBHOOK_URL` with zero PII.
  */
 
+import { isTelegramConfigured, sendTelegramMessage } from "@/lib/server/telegram";
+
 export type SecurityAlertSeverity = "low" | "medium" | "high" | "critical";
 
 export type SecurityAlertEvent = {
@@ -39,21 +41,36 @@ export async function emitSecurityAlert(
         console.warn("[billmint:security-alert]", JSON.stringify(payload));
     }
 
-    const webhookUrl = process.env.SECURITY_ALERT_WEBHOOK_URL?.trim();
-    if (!webhookUrl) return;
+    const summaryText = `[${event.severity.toUpperCase()}] BillMint ${event.code}: ${event.message}`;
 
-    try {
-        await fetch(webhookUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                text: `[${event.severity.toUpperCase()}] BillMint ${event.code}: ${event.message}`,
-                ...payload,
-            }),
-            signal: AbortSignal.timeout(2000),
-            cache: "no-store",
-        });
-    } catch {
-        // Alert webhook failures must never break user flows.
+    const webhookUrl = process.env.SECURITY_ALERT_WEBHOOK_URL?.trim();
+    const tasks: Array<Promise<unknown>> = [];
+
+    if (webhookUrl && /^https?:\/\//i.test(webhookUrl)) {
+        tasks.push(
+            fetch(webhookUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    text: summaryText,
+                    ...payload,
+                }),
+                signal: AbortSignal.timeout(2000),
+                cache: "no-store",
+            }).catch(() => undefined)
+        );
+    }
+
+    if (isTelegramConfigured()) {
+        const routeLine = event.route ? `\nRoute: ${event.route}` : "";
+        tasks.push(
+            sendTelegramMessage(`${summaryText}${routeLine}\nTime: ${payload.ts}`, {
+                timeoutMs: 3000,
+            }).catch(() => undefined)
+        );
+    }
+
+    if (tasks.length > 0) {
+        await Promise.allSettled(tasks);
     }
 }

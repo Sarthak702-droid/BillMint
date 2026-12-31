@@ -8,7 +8,7 @@ import {
 import { getTodayIstDateString } from "@/lib/recurring";
 import type { InvoiceType } from "@/types";
 
-export type ReminderChannel = "email" | "whatsapp";
+export type ReminderChannel = "email" | "whatsapp" | "telegram";
 export type ReminderTriggerKind = "before_due" | "due_today" | "overdue" | "manual";
 export type ReminderLogStatus =
   | "pending"

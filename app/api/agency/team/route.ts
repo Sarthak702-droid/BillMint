@@ -8,12 +8,22 @@ import {
     listTeamMembersForOwner,
 } from "@/lib/server/teamStore";
 import { parseJsonBody } from "@/lib/server/validateRequest";
-import { MAX_TEAM_SEATS } from "@/lib/team";
+import { MAX_TEAM_SEATS, formatTeamRoleLabel } from "@/lib/team";
+import { sendTeamInviteEmailFromServer } from "@/services/invoice/server/sendPdfToEmailService";
 
 const TEAM_READ_LIMIT = 60;
 const TEAM_WRITE_LIMIT = 20;
 const TEAM_WINDOW_MS = 60_000;
 const MAX_TEAM_BODY_BYTES = 8 * 1024;
+
+function resolveInviteAcceptUrl(req: NextRequest): string {
+    const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+    const base =
+        configured && /^https?:\/\//i.test(configured)
+            ? configured.replace(/\/+$/, "")
+            : req.nextUrl.origin.replace(/\/+$/, "");
+    return `${base}/en/invoices`;
+}
 
 export async function GET(req: NextRequest) {
     const limited = await checkRateLimit(
@@ -31,7 +41,12 @@ export async function GET(req: NextRequest) {
         );
     }
 
-    const gate = await requirePlanTier(req, "agency", { requireAuth: true, allowGrace: true, requiredFeature: "team_seats", requiredPermission: "manage_team" });
+    const gate = await requirePlanTier(req, "agency", {
+        requireAuth: true,
+        allowGrace: true,
+        requiredFeature: "team_seats",
+        requiredPermission: "manage_team",
+    });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -81,7 +96,11 @@ export async function POST(req: NextRequest) {
         );
     }
 
-    const gate = await requirePlanTier(req, "agency", { requireAuth: true, requiredFeature: "team_seats", requiredPermission: "manage_team" });
+    const gate = await requirePlanTier(req, "agency", {
+        requireAuth: true,
+        requiredFeature: "team_seats",
+        requiredPermission: "manage_team",
+    });
     if (!gate.ok) return gate.response;
 
     const userId = gate.entitlement.user?.id;
@@ -108,6 +127,7 @@ export async function POST(req: NextRequest) {
     if (!parsed.ok) return parsed.response;
 
     const workspaceOwnerId = gate.entitlement.workspaceOwnerId ?? userId;
+    const inviterEmail = gate.entitlement.user?.email ?? "A BillMint Workspace Admin";
     const res = await inviteTeamMemberForOwner(
         workspaceOwnerId,
         gate.entitlement.user?.email,
@@ -124,12 +144,34 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: false, error: res.error }, { status });
     }
 
+    const acceptUrl = resolveInviteAcceptUrl(req);
+    let emailRes: { sent: boolean; unconfigured?: boolean; error?: string };
+    try {
+        emailRes = await sendTeamInviteEmailFromServer({
+            to: res.member.memberEmail,
+            inviterEmail,
+            roleLabel: formatTeamRoleLabel(res.member.role),
+            displayName: res.member.displayName,
+            inviteToken: res.inviteToken,
+            acceptUrl,
+            expiresAtIso: res.member.inviteExpiresAt,
+        });
+    } catch {
+        emailRes = { sent: false, error: "Invite email dispatch failed." };
+    }
+
     return NextResponse.json(
         {
             ok: true,
             userId,
             member: res.member,
             inviteToken: res.inviteToken,
+            acceptUrl,
+            emailSent: emailRes.sent,
+            ...(emailRes.unconfigured ? { emailSkippedReason: "not_configured" } : {}),
+            ...(!emailRes.sent && !emailRes.unconfigured && emailRes.error
+                ? { emailError: emailRes.error }
+                : {}),
         },
         { status: 201, headers: { "Cache-Control": "no-store" } }
     );

@@ -145,6 +145,9 @@ export async function inviteTeamMember(
   userId?: string;
   member?: TeamMember;
   inviteToken?: string;
+  acceptUrl?: string;
+  emailSent?: boolean;
+  emailSkippedReason?: string;
   error?: string;
 }> {
   try {
@@ -165,6 +168,12 @@ export async function inviteTeamMember(
       userId: data.userId,
       member: data.member,
       inviteToken: typeof data.inviteToken === "string" ? data.inviteToken : undefined,
+      acceptUrl: typeof data.acceptUrl === "string" ? data.acceptUrl : undefined,
+      emailSent: Boolean(data.emailSent),
+      emailSkippedReason:
+        typeof data.emailSkippedReason === "string"
+          ? data.emailSkippedReason
+          : undefined,
     };
   } catch {
     return { ok: false, error: "Network error while inviting team member." };

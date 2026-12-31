@@ -657,7 +657,7 @@ export default function RemindersModal({
                                                     #{log.invoiceNumber} · {log.clientName}
                                                 </p>
                                                 <p className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
-                                                    {log.channel === "email" ? "Email" : "WhatsApp"} ·{" "}
+                                                    {log.channel === "email" ? "Email" : log.channel === "telegram" ? "Telegram" : "WhatsApp"} ·{" "}
                                                     {formatTriggerLabel(log.triggerKind)} · {log.sentDateIst}
                                                     {log.recipientEmail ? ` · ${log.recipientEmail}` : ""}
                                                 </p>

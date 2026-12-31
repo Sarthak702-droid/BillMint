@@ -116,8 +116,10 @@ export default function TeamModal({
         setDisplayName("");
         setLastInviteToken(res.inviteToken ?? null);
         toast({
-            title: "Team invite created",
-            description: `Invited ${res.member.memberEmail} as ${formatTeamRoleLabel(res.member.role)}.`,
+            title: res.emailSent ? "Team invite emailed" : "Team invite created",
+            description: res.emailSent
+                ? `Sent invite email to ${res.member.memberEmail} as ${formatTeamRoleLabel(res.member.role)}.`
+                : `Invited ${res.member.memberEmail} as ${formatTeamRoleLabel(res.member.role)}. Share the invite token below.`,
         });
     };
 

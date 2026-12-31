@@ -7,6 +7,7 @@ import {
     Check,
     CheckCircle2,
     Copy,
+    Bell,
     Printer,
     Smartphone,
     Zap,
@@ -264,6 +265,18 @@ export default function LiveInvoiceClient({
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
+                        {!isPaid && !isDraft && !revokedNotice && payload.telegramDeepLink && (
+                            <a
+                                href={payload.telegramDeepLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 text-xs font-medium text-sky-700 transition-colors hover:bg-sky-100"
+                                aria-label="Get invoice reminders on Telegram"
+                            >
+                                <Bell className="h-3.5 w-3.5" />
+                                <span className="hidden sm:inline">Telegram Alerts</span>
+                            </a>
+                        )}
                         <button
                             type="button"
                             onClick={handleCopyLink}

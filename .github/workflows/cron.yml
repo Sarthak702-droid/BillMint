@@ -1,0 +1,93 @@
+name: Scheduled Crons (Non-Vercel Hosts)
+
+# Backup / self-hosted cron runner matching `vercel.json` schedules:
+# - /api/cron/recurring  -> 02:30 UTC (08:00 IST)
+# - /api/cron/reminders  -> 03:00 UTC (08:30 IST)
+#
+# Configure these GitHub repository secrets when hosting on Render / Oracle / VPS:
+#   CRON_BASE_URL  (e.g. https://billmint.in)
+#   CRON_SECRET    (must match server CRON_SECRET env var)
+#
+# When deployed on Vercel, Vercel Crons already trigger these endpoints, so this
+# workflow safely skips scheduled runs unless `ENABLE_GHA_CRON` secret/var is "true".
+
+on:
+  schedule:
+    - cron: "30 2 * * *"
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Which cron endpoint to invoke"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - recurring
+          - reminders
+
+jobs:
+  run-cron:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Invoke BillMint cron endpoints
+        env:
+          ENABLE_GHA_CRON: ${{ vars.ENABLE_GHA_CRON || secrets.ENABLE_GHA_CRON }}
+          CRON_BASE_URL: ${{ secrets.CRON_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_JOB: ${{ github.event.inputs.job }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "schedule" && "$ENABLE_GHA_CRON" != "true" ]]; then
+            echo "Skipping scheduled run (set repo variable ENABLE_GHA_CRON=true for Render/Oracle/VPS)."
+            exit 0
+          fi
+
+          if [[ -z "${CRON_BASE_URL:-}" || -z "${CRON_SECRET:-}" ]]; then
+            echo "::error::Missing CRON_BASE_URL or CRON_SECRET repository secret."
+            exit 1
+          fi
+
+          BASE="${CRON_BASE_URL%/}"
+
+          call_endpoint() {
+            local path="$1"
+            echo "Calling POST ${BASE}${path}..."
+            local body_file
+            body_file="$(mktemp)"
+            local code
+            code=$(curl -sS -o "$body_file" -w "%{http_code}" \
+              -X POST \
+              -H "Authorization: Bearer ${CRON_SECRET}" \
+              --max-time 65 \
+              "${BASE}${path}")
+            echo "HTTP ${code}"
+            cat "$body_file"
+            echo ""
+            rm -f "$body_file"
+            if [[ "$code" -lt 200 || "$code" -ge 300 ]]; then
+              echo "::error::Cron ${path} failed with HTTP ${code}"
+              exit 1
+            fi
+          }
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ "$INPUT_JOB" == "recurring" || "$INPUT_JOB" == "both" ]]; then
+              call_endpoint "/api/cron/recurring"
+            fi
+            if [[ "$INPUT_JOB" == "reminders" || "$INPUT_JOB" == "both" ]]; then
+              call_endpoint "/api/cron/reminders"
+            fi
+          elif [[ "$SCHEDULE" == "30 2 * * *" ]]; then
+            call_endpoint "/api/cron/recurring"
+          elif [[ "$SCHEDULE" == "0 3 * * *" ]]; then
+            call_endpoint "/api/cron/reminders"
+          else
+            call_endpoint "/api/cron/recurring"
+            call_endpoint "/api/cron/reminders"
+          fi

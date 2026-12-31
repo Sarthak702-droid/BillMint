@@ -33,6 +33,7 @@ export type AccountExportBundle = {
         recurringEmailOutbox: Array<Record<string, unknown>>;
         reminderSettings: Record<string, unknown> | null;
         reminderLogs: Array<Record<string, unknown>>;
+        telegramSubscriptions: Array<Record<string, unknown>>;
         brandProfiles: Array<Record<string, unknown>>;
         workspaceSettings: Record<string, unknown> | null;
         teamMembers: Array<Record<string, unknown>>;
@@ -135,6 +136,7 @@ export async function exportAccountData(
         recurringEmailOutbox,
         reminderSettings,
         reminderLogs,
+        telegramSubscriptions,
         rawBrandProfiles,
         workspaceSettings,
         teamMembersOwned,
@@ -246,6 +248,17 @@ export async function exportAccountData(
                 )
                 .eq("user_id", userId)
                 .order("created_at", { ascending: false })
+                .limit(1000)
+        ),
+        safeMany(
+            "telegram_subscriptions",
+            supabase
+                .from("telegram_subscriptions")
+                .select(
+                    "id, invoice_number, chat_id, username, first_name, is_active, subscribed_at, unsubscribed_at, updated_at"
+                )
+                .eq("workspace_owner_id", userId)
+                .order("updated_at", { ascending: false })
                 .limit(1000)
         ),
         safeMany(
@@ -470,6 +483,7 @@ export async function exportAccountData(
                 recurringEmailOutbox,
                 reminderSettings,
                 reminderLogs,
+                telegramSubscriptions,
                 brandProfiles,
                 workspaceSettings,
                 teamMembers,

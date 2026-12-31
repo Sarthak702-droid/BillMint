@@ -97,7 +97,7 @@ export async function checkRateLimit(
     const restUrl = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, "");
     const restToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
 
-    if (!restUrl || !restToken) {
+    if (!restUrl || !restToken || !/^https?:\/\//i.test(restUrl)) {
         return rateLimit(key, limit, windowMs);
     }
 

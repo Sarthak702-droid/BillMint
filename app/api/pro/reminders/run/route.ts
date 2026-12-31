@@ -94,6 +94,7 @@ export async function POST(req: NextRequest) {
             emailsSent: res.emailsSent,
             emailsFailed: res.emailsFailed,
             whatsappQueued: res.whatsappQueued,
+            telegramSent: res.telegramSent ?? 0,
             skippedCount: res.skippedCount,
             logs: res.logs,
         },

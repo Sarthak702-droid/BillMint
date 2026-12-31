@@ -13,6 +13,7 @@ import {
     type PublicInvoiceLinkPayload,
 } from "@/lib/paymentLink";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
+import { buildTelegramDeepLink } from "@/lib/server/telegram";
 import type { InvoiceType } from "@/types";
 
 const BASE62_ALPHABET =
@@ -838,6 +839,7 @@ export async function getPublicPaymentLinkBySlug(
                 : null,
         dueDate: typeof row.due_date === "string" ? row.due_date : null,
         hideBranding: Boolean(row.hide_branding),
+        telegramDeepLink: buildTelegramDeepLink(String(row.slug ?? cleanSlug)),
         updatedAt: String(row.updated_at ?? ""),
     };
 }

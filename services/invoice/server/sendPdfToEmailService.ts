@@ -9,6 +9,7 @@ import { render } from "@react-email/render";
 // Components
 import SendPdfEmail from "@/app/components/templates/email/SendPdfEmail";
 import PaymentReminderEmail from "@/app/components/templates/email/PaymentReminderEmail";
+import TeamInviteEmail from "@/app/components/templates/email/TeamInviteEmail";
 
 // Helpers
 import { fileToBuffer, isValidEmail } from "@/lib/helpers";
@@ -522,5 +523,81 @@ export async function sendPaymentReminderEmailFromServer(params: {
     } catch (error) {
         console.error("[billmint:reminder-email] failed:", error);
         return { sent: false, error: "Email dispatch failed." };
+    }
+}
+
+/**
+ * Sends a workspace team invitation email via Resend HTTPS API or Gmail SMTP.
+ * Gracefully reports `unconfigured: true` when no email provider is set so the
+ * caller can still return the invite token for manual sharing.
+ */
+export async function sendTeamInviteEmailFromServer(params: {
+    to: string;
+    inviterEmail: string;
+    roleLabel: string;
+    displayName?: string | null;
+    inviteToken: string;
+    acceptUrl: string;
+    expiresAtIso?: string | null;
+}): Promise<{ sent: boolean; unconfigured?: boolean; error?: string }> {
+    if (!isEmailConfigured()) {
+        return {
+            sent: false,
+            unconfigured: true,
+            error: "Email service is not configured on this server.",
+        };
+    }
+
+    const trimmedEmail = params.to.trim();
+    if (!isValidEmail(trimmedEmail)) {
+        return { sent: false, error: "Invalid recipient email address." };
+    }
+
+    const sanitizeHeader = (value: string, maxLen: number) =>
+        value.replace(/[\r\n\x00-\x1F]+/g, " ").trim().slice(0, maxLen);
+
+    const safeInviter = sanitizeHeader(params.inviterEmail, 120) || "A BillMint Admin";
+    const safeRole = sanitizeHeader(params.roleLabel, 40) || "Team Member";
+    const safeName = params.displayName ? sanitizeHeader(params.displayName, 80) : "";
+    const safeUrl = /^https?:\/\//i.test(params.acceptUrl) ? params.acceptUrl : "https://billmint.in/en/invoices";
+    const expiresAtLabel = (() => {
+        if (!params.expiresAtIso) return "7 days from now";
+        const dt = new Date(params.expiresAtIso);
+        if (Number.isNaN(dt.getTime())) return "7 days from now";
+        return dt.toUTCString().replace(" GMT", " UTC");
+    })();
+
+    try {
+        const emailHTML = await Promise.resolve(
+            render(
+                TeamInviteEmail({
+                    inviterEmail: safeInviter,
+                    roleLabel: safeRole,
+                    displayName: safeName || undefined,
+                    inviteToken: params.inviteToken,
+                    acceptUrl: safeUrl,
+                    expiresAtLabel,
+                })
+            )
+        );
+        const subject = `You're invited to join a BillMint workspace (${safeRole})`;
+        if (isResendConfigured()) {
+            await sendViaResend({
+                to: trimmedEmail,
+                subject,
+                html: emailHTML,
+            });
+            return { sent: true };
+        }
+        await transporter.sendMail({
+            from: `"BillMint" <${NODEMAILER_EMAIL}>`,
+            to: trimmedEmail,
+            subject,
+            html: emailHTML,
+        });
+        return { sent: true };
+    } catch (error) {
+        console.error("[billmint:team-invite-email] failed:", error);
+        return { sent: false, error: "Invite email dispatch failed." };
     }
 }

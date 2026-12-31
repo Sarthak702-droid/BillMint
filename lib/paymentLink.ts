@@ -41,6 +41,7 @@ export type PublicInvoiceLinkPayload = {
     upiId: string | null;
     dueDate: string | null;
     hideBranding: boolean;
+    telegramDeepLink?: string | null;
     updatedAt: string;
 };
 

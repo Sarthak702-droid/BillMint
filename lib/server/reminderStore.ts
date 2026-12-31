@@ -19,6 +19,16 @@ import { ReminderSettingsUpdateSchema } from "@/lib/schemas";
 import { getEntitlementForUser } from "@/lib/server/proLicense";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import { sendPaymentReminderEmailFromServer } from "@/services/invoice/server/sendPdfToEmailService";
+import {
+    isTelegramBotTokenConfigured,
+    isTelegramConfigured,
+    sendTelegramMessage,
+    sendTelegramReminderViaBot,
+} from "@/lib/server/telegram";
+import {
+    isWhatsappCloudApiConfigured,
+    sendWhatsappReminderViaCloudApi,
+} from "@/lib/server/whatsapp";
 import type { InvoiceType } from "@/types";
 
 export type ReminderSettingsPayload = z.infer<typeof ReminderSettingsUpdateSchema>;
@@ -504,6 +514,7 @@ export async function runRemindersForUser(
           emailsSent: number;
           emailsFailed: number;
           whatsappQueued: number;
+          telegramSent?: number;
           skippedCount: number;
           budgetExhausted?: boolean;
           logs: ReminderLogEntry[];
@@ -593,10 +604,42 @@ export async function runRemindersForUser(
           )
         : invRes.invoices;
 
+    // Load active opt-in Telegram subscriptions tied strictly to ACTIVE, non-revoked links
+    // (paginated past PostgREST 1,000-row cap; gracefully empty before migration 0018).
+    const telegramSubsByInvoice = new Map<string, { chatIds: string[]; slug: string | null }>();
+    if (isTelegramBotTokenConfigured()) {
+        const TG_PAGE_SIZE = 500;
+        for (let offset = 0; offset < 5000; offset += TG_PAGE_SIZE) {
+            const { data: tgRows, error: tgErr } = await supabase
+                .from("telegram_subscriptions")
+                .select("invoice_number, chat_id, invoice_payment_links!inner(slug, is_active, revoked_at)")
+                .eq("workspace_owner_id", userId)
+                .eq("is_active", true)
+                .eq("invoice_payment_links.is_active", true)
+                .is("invoice_payment_links.revoked_at", null)
+                .order("id", { ascending: true })
+                .range(offset, offset + TG_PAGE_SIZE - 1);
+            if (tgErr || !Array.isArray(tgRows) || tgRows.length === 0) break;
+            for (const row of tgRows as Array<Record<string, unknown>>) {
+                const invKey = String(row.invoice_number ?? "").trim();
+                const chat = String(row.chat_id ?? "").trim();
+                if (!invKey || !chat) continue;
+                const linkRel = row.invoice_payment_links as { slug?: unknown } | null | undefined;
+                const slug = typeof linkRel?.slug === "string" ? linkRel.slug : null;
+                const bucket = telegramSubsByInvoice.get(invKey) ?? { chatIds: [], slug };
+                if (!bucket.chatIds.includes(chat)) bucket.chatIds.push(chat);
+                if (!bucket.slug && slug) bucket.slug = slug;
+                telegramSubsByInvoice.set(invKey, bucket);
+            }
+            if (tgRows.length < TG_PAGE_SIZE) break;
+        }
+    }
+
     let createdCount = 0;
     let emailsSent = 0;
     let emailsFailed = 0;
     let whatsappQueued = 0;
+    let telegramSent = 0;
     let skippedCount = 0;
     let budgetExhausted = false;
     const createdLogs: ReminderLogEntry[] = [];
@@ -624,6 +667,9 @@ export async function runRemindersForUser(
         if (settings.whatsappEnabled) channelsToRun.push("whatsapp");
         if (settings.emailEnabled && evaluation.recipientEmail) {
             channelsToRun.push("email");
+        }
+        if (isTelegramBotTokenConfigured() && telegramSubsByInvoice.has(invNo)) {
+            channelsToRun.push("telegram");
         }
 
         for (const channel of channelsToRun) {
@@ -678,6 +724,10 @@ export async function runRemindersForUser(
                 .single();
 
             if (insErr) {
+                if (channel === "telegram" && insErr.code === "23514") {
+                    // Pre-migration 0018 DB: reminder_logs_channel_check does not allow telegram yet.
+                    continue;
+                }
                 if (insErr.code === "23505") {
                     alreadyLoggedToday.add(`${invNo}\0${channel}`);
                     skippedCount += 1;
@@ -699,9 +749,111 @@ export async function runRemindersForUser(
             createdCount += 1;
             const logRow = inserted as Record<string, unknown>;
 
+            if (channel === "telegram") {
+                const subBucket = telegramSubsByInvoice.get(invNo);
+                if (!subBucket || subBucket.chatIds.length === 0) {
+                    continue;
+                }
+                const siteBase = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "");
+                const paymentUrl =
+                    subBucket.slug && siteBase && /^https?:\/\//i.test(siteBase)
+                        ? `${siteBase}/i/${encodeURIComponent(subBucket.slug)}`
+                        : null;
+                let anySent = false;
+                let lastErr: string | null = null;
+                for (const chatId of subBucket.chatIds) {
+                    const remainingMs = deadlineMs - Date.now();
+                    if (remainingMs < 1_000) {
+                        budgetExhausted = true;
+                        lastErr = lastErr ?? "Reminder deadline exceeded before finishing Telegram batch.";
+                        break;
+                    }
+                    const tgRes = await sendTelegramReminderViaBot({
+                        chatId,
+                        invoiceNumber: evaluation.invoiceNumber,
+                        sellerName: evaluation.sellerName,
+                        amountDueText: formatAmountDisplay(
+                            evaluation.amountDue,
+                            evaluation.currency
+                        ),
+                        dueDateText: evaluation.dueDateIst,
+                        messageText: evaluation.messageText,
+                        paymentUrl,
+                        timeoutMs: Math.min(5_000, remainingMs),
+                    });
+                    if (tgRes.ok) {
+                        anySent = true;
+                        telegramSent += 1;
+                    } else {
+                        lastErr = tgRes.error;
+                    }
+                }
+                const tgDoneIso = new Date().toISOString();
+                const { data: updated } = await supabase
+                    .from("reminder_logs")
+                    .update({
+                        status: anySent ? "sent" : "failed",
+                        sent_at: anySent ? tgDoneIso : null,
+                        attempts: 1,
+                        error_message: anySent ? null : lastErr ?? "Telegram dispatch failed.",
+                        updated_at: tgDoneIso,
+                    })
+                    .eq("id", String(logRow.id))
+                    .select("*")
+                    .maybeSingle();
+                createdLogs.push(mapLogRow((updated as Record<string, unknown>) ?? logRow));
+                continue;
+            }
+
             if (channel === "whatsapp") {
+                if (!isWhatsappCloudApiConfigured()) {
+                    whatsappQueued += 1;
+                    createdLogs.push(mapLogRow(logRow));
+                    continue;
+                }
+                const waRes = await sendWhatsappReminderViaCloudApi({
+                    phone: evaluation.recipientPhone,
+                    clientName: evaluation.clientName,
+                    invoiceNumber: evaluation.invoiceNumber,
+                    amountDueText: formatAmountDisplay(
+                        evaluation.amountDue,
+                        evaluation.currency
+                    ),
+                    dueDateText: evaluation.dueDateIst,
+                    sellerName: evaluation.sellerName,
+                    messageText: evaluation.messageText,
+                });
+                const waDoneIso = new Date().toISOString();
+                if (waRes.ok) {
+                    const { data: updated } = await supabase
+                        .from("reminder_logs")
+                        .update({
+                            status: "sent",
+                            sent_at: waDoneIso,
+                            attempts: 1,
+                            error_message: null,
+                            updated_at: waDoneIso,
+                        })
+                        .eq("id", String(logRow.id))
+                        .select("*")
+                        .maybeSingle();
+                    createdLogs.push(mapLogRow((updated as Record<string, unknown>) ?? logRow));
+                    continue;
+                }
+                // Graceful fallback: keep row queued_whatsapp with wa.me link so manual send remains available.
                 whatsappQueued += 1;
-                createdLogs.push(mapLogRow(logRow));
+                const { data: updated } = await supabase
+                    .from("reminder_logs")
+                    .update({
+                        status: "queued_whatsapp",
+                        attempts: 1,
+                        error_message: waRes.error,
+                        updated_at: waDoneIso,
+                    })
+                    .eq("id", String(logRow.id))
+                    .select("*")
+                    .maybeSingle();
+                createdLogs.push(mapLogRow((updated as Record<string, unknown>) ?? logRow));
                 continue;
             }
 
@@ -762,6 +914,7 @@ export async function runRemindersForUser(
         emailsSent,
         emailsFailed,
         whatsappQueued,
+        telegramSent,
         skippedCount,
         budgetExhausted,
         logs: createdLogs,
@@ -831,6 +984,7 @@ export async function runDueRemindersCron(
     let emailsFailed = 0;
     let emailsRetried = 0;
     let whatsappQueued = 0;
+    let telegramSent = 0;
     let skippedNotPro = 0;
     let hasMoreWork = false;
     let wrappedAround = false;
@@ -914,6 +1068,7 @@ export async function runDueRemindersCron(
                 emailsSent += runRes.emailsSent;
                 emailsFailed += runRes.emailsFailed;
                 whatsappQueued += runRes.whatsappQueued;
+                telegramSent += runRes.telegramSent ?? 0;
                 if (runRes.budgetExhausted) {
                     // Rewind cursor before this user so the continuation hop finishes their remaining emails.
                     cursorUserId = prevCursorUserId;
@@ -1078,6 +1233,23 @@ export async function runDueRemindersCron(
         },
         { onConflict: "job_name" }
     );
+
+    if (
+        !hasMoreWork &&
+        isTelegramConfigured() &&
+        (remindersCreated > 0 || emailsSent > 0 || emailsFailed > 0 || whatsappQueued > 0 || telegramSent > 0)
+    ) {
+        const digestLines = [
+            `BillMint Reminders Digest (${runDate})`,
+            `Users scanned: ${usersScanned}`,
+            `Reminders created: ${remindersCreated}`,
+            `Emails sent: ${emailsSent} | failed: ${emailsFailed} | retried: ${emailsRetried}`,
+            `WhatsApp queued (wa.me): ${whatsappQueued} | Telegram sent: ${telegramSent}`,
+        ];
+        void sendTelegramMessage(digestLines.join("\n"), { timeoutMs: 4000 }).catch(
+            () => undefined
+        );
+    }
 
     return {
         ok: true,
